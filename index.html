@@ -80,7 +80,7 @@
             background: var(--surface);
             border: 1px solid var(--border);
             border-radius: 12px;
-            padding: 32px 20px;
+            padding: 36px 20px;
             text-align: center;
             display: flex;
             flex-direction: column;
@@ -103,7 +103,7 @@
         .qr-desc {
             font-size: 0.8rem;
             color: var(--muted);
-            max-width: 340px;
+            max-width: 300px;
             line-height: 1.5;
         }
 
@@ -128,6 +128,7 @@
 
         .fm-path {
             font-size: 0.82rem;
+            font-weight: 500;
             color: var(--muted);
         }
 
@@ -149,6 +150,7 @@
             align-items: center;
             gap: 6px;
             border: none;
+            transition: opacity 0.15s;
         }
 
         .btn-secondary {
@@ -163,6 +165,7 @@
             display: inline-flex;
             align-items: center;
             gap: 6px;
+            transition: background 0.15s;
         }
 
         .btn-upload:hover { opacity: 0.9; }
@@ -177,13 +180,13 @@
         }
 
         .fm-dropzone {
-            padding: 22px 16px;
+            padding: 24px 16px;
             text-align: center;
             border-bottom: 1px solid var(--border);
             color: var(--muted);
             font-size: 0.82rem;
             cursor: pointer;
-            transition: background 0.15s;
+            transition: background 0.15s, color 0.15s;
         }
 
         .fm-dropzone:hover, .fm-dropzone.dragover {
@@ -204,13 +207,14 @@
             font-size: 0.78rem;
             margin-bottom: 6px;
             color: var(--muted);
-            gap: 8px;
+            gap: 12px;
         }
 
         .transfer-info span:first-child {
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+            color: var(--text);
         }
 
         .progress-track {
@@ -230,7 +234,7 @@
 
         .fm-header-row {
             display: grid;
-            grid-template-columns: 1fr 80px 120px;
+            grid-template-columns: 1fr 80px 130px;
             padding: 10px 16px;
             font-size: 0.75rem;
             color: var(--muted);
@@ -246,7 +250,7 @@
         }
 
         .fm-empty {
-            padding: 56px 16px;
+            padding: 64px 16px;
             text-align: center;
             color: var(--muted);
             font-size: 0.82rem;
@@ -254,7 +258,7 @@
 
         .fm-row {
             display: grid;
-            grid-template-columns: 1fr 80px 120px;
+            grid-template-columns: 1fr 80px 130px;
             align-items: center;
             padding: 11px 16px;
             border-bottom: 1px solid var(--border);
@@ -303,6 +307,7 @@
             font-size: 0.76rem;
             text-decoration: none;
             display: inline-block;
+            transition: background 0.15s;
         }
 
         .btn-save:hover { background: var(--surface-hover); }
@@ -310,6 +315,13 @@
         .tag-sent {
             color: var(--muted);
             font-size: 0.76rem;
+        }
+
+        @media (max-width: 480px) {
+            .fm-header-row, .fm-row {
+                grid-template-columns: 1fr 68px 105px;
+                padding: 10px 12px;
+            }
         }
     </style>
 </head>
@@ -330,7 +342,7 @@
             <div id="qrcode"></div>
         </div>
         <div class="qr-desc" id="qr-desc">
-            Pastikan kedua perangkat terhubung ke jaringan Wi-Fi yang sama.
+            Pastikan kedua perangkat berada di jaringan Wi-Fi yang sama.
         </div>
     </div>
 
@@ -338,30 +350,27 @@
         <div class="fm-toolbar">
             <div class="fm-path">Daftar File</div>
             <div class="toolbar-actions">
-                <!-- Tombol Folder hanya tampil di browser Desktop yang mendukung webkitdirectory -->
                 <label for="folder-picker" class="btn-secondary" id="folder-btn" style="display:none;">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
-                    <span>Pilih Folder</span>
+                    <span>Folder</span>
                 </label>
                 <label for="file-picker" class="btn-upload">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                     <span>Pilih File</span>
                 </label>
             </div>
-            <!-- Input multi-file universal (termasuk arsip ZIP/RAR/7Z untuk folder dari Android) -->
             <input type="file" id="file-picker" class="sr-only" multiple>
-            <!-- Input folder untuk Desktop -->
             <input type="file" id="folder-picker" class="sr-only" webkitdirectory directory multiple>
         </div>
 
         <div class="fm-dropzone" id="dropzone" onclick="document.getElementById('file-picker').click()">
-            <span id="dropzone-text">Pilih beberapa file sekaligus atau arsip folder (.zip)</span>
+            <span id="dropzone-text">Ketuk di sini untuk memilih file</span>
         </div>
 
         <div class="transfer-bar" id="transfer-bar">
             <div class="transfer-info">
                 <span id="transfer-name">Mengirim...</span>
-                <span id="transfer-stats">0 MB/s • 0%</span>
+                <span id="transfer-stats">0.0 MB/s • 0%</span>
             </div>
             <div class="progress-track">
                 <div class="progress-fill" id="progress-fill"></div>
@@ -371,13 +380,11 @@
         <div class="fm-header-row">
             <div>Nama</div>
             <div>Ukuran</div>
-            <div style="text-align:right;">Keterangan</div>
+            <div style="text-align:right;">Status</div>
         </div>
 
         <div class="fm-list" id="fm-list">
-            <div class="fm-empty" id="fm-empty">
-                Belum ada file
-            </div>
+            <div class="fm-empty" id="fm-empty">Belum ada file</div>
         </div>
     </div>
 </div>
@@ -388,18 +395,15 @@
     const qrPanel = document.getElementById('qr-panel');
     const fmWorkspace = document.getElementById('fm-workspace');
 
-    // Deteksi dukungan folder picker (Android/iOS tidak mendukung webkitdirectory)
     const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     const folderInput = document.getElementById('folder-picker');
     if (!isMobile && 'webkitdirectory' in folderInput) {
         document.getElementById('folder-btn').style.display = 'inline-flex';
-        document.getElementById('dropzone-text').textContent = 'Pilih file, pilih folder, atau seret ke sini';
+        document.getElementById('dropzone-text').textContent = 'Seret file atau folder ke sini, atau klik untuk memilih';
     }
 
     // ============================================================
-    // CUSTOM BINARY CODEC (SPEED OPTIMIZER: ENCODE & DECODE)
-    // Struktur Paket: [1 Byte Flag] + [Payload Biner]
-    // Flag 0x00 = Raw Binary | Flag 0x01 = Deflate-Raw Compressed
+    // BINARY CODEC (RAW / DEFLATE-RAW)
     // ============================================================
     async function encodeChunk(arrayBuffer, useCompression) {
         const rawView = new Uint8Array(arrayBuffer);
@@ -461,7 +465,7 @@
     }
 
     // ============================================================
-    // KONEKSI PEER-TO-PEER LOKAL (QR AUTO-CONNECT)
+    // KONEKSI PEER-TO-PEER
     // ============================================================
     const urlParams = new URLSearchParams(window.location.search);
     const targetPeerId = urlParams.get('connect');
@@ -509,13 +513,26 @@
         statusText.textContent = 'Gagal terhubung';
     });
 
-    // Antrean decode berurutan agar potongan file tidak tertukar urutannya
     let incomingMeta = null;
     let receivedBuffers = [];
     let receivedBytes = 0;
     let receiveStart = 0;
     let ackReceived = false;
     let decodeQueue = Promise.resolve();
+    let sendQueue = Promise.resolve();
+
+    function finalizeIncomingFile(conn) {
+        if (!incomingMeta) return;
+        const blob = new Blob(receivedBuffers, { type: incomingMeta.fileType });
+        const url = URL.createObjectURL(blob);
+        addFileRow(incomingMeta.displayName, incomingMeta.downloadName, incomingMeta.size, url, true, 0);
+        hideProgress();
+
+        conn.send({ type: 'done-ack' });
+
+        incomingMeta = null;
+        receivedBuffers = [];
+    }
 
     function setupConnection(conn) {
         activeConn = conn;
@@ -540,6 +557,10 @@
                         receivedBytes = 0;
                         receiveStart = performance.now();
                         showProgress(`Menerima ${data.displayName}`, 0, 0);
+
+                        if (data.size === 0) {
+                            finalizeIncomingFile(conn);
+                        }
                     });
                 } else if (data.type === 'done-ack') {
                     ackReceived = true;
@@ -560,15 +581,7 @@
                 showProgress(`Menerima ${incomingMeta.displayName}`, pct, mbps);
 
                 if (receivedBytes >= incomingMeta.size) {
-                    const blob = new Blob(receivedBuffers, { type: incomingMeta.fileType });
-                    const url = URL.createObjectURL(blob);
-                    addFileRow(incomingMeta.displayName, incomingMeta.downloadName, incomingMeta.size, url, true, 0);
-                    hideProgress();
-
-                    conn.send({ type: 'done-ack' });
-
-                    incomingMeta = null;
-                    receivedBuffers = [];
+                    finalizeIncomingFile(conn);
                 }
             });
         });
@@ -580,16 +593,20 @@
     }
 
     // ============================================================
-    // PENGIRIMAN FILE & FOLDER DENGAN ENCODER OTOMATIS
+    // PENGIRIMAN FILE
     // ============================================================
+    function enqueueFiles(fileArray) {
+        if (!fileArray || fileArray.length === 0) return;
+        sendQueue = sendQueue.then(() => sendFileList(fileArray));
+    }
+
     async function sendFileList(fileArray) {
-        if (!activeConn || !activeConn.open || fileArray.length === 0) return;
+        if (!activeConn || !activeConn.open) return;
 
         const CHUNK_SIZE = 64 * 1024;
         const dc = activeConn.dataChannel;
 
         for (const file of fileArray) {
-            // Abaikan file sistem tersembunyi (seperti .DS_Store / Thumbs.db)
             if (file.name === '.DS_Store' || file.name === 'Thumbs.db') continue;
 
             const relPath = file.webkitRelativePath || file.customPath || file.name;
@@ -648,17 +665,26 @@
         }
     }
 
-    // Ekstrak seluruh isi folder secara rekursif saat Drag & Drop di Desktop
     async function extractDroppedItems(dataTransferItems) {
         const files = [];
+
+        async function readAllEntries(reader) {
+            const all = [];
+            let batch;
+            do {
+                batch = await new Promise((resolve) => reader.readEntries(resolve));
+                all.push(...batch);
+            } while (batch.length > 0);
+            return all;
+        }
+
         async function traverseEntry(entry, pathPrefix = '') {
             if (entry.isFile) {
                 const file = await new Promise((resolve) => entry.file(resolve));
                 file.customPath = pathPrefix + file.name;
                 files.push(file);
             } else if (entry.isDirectory) {
-                const reader = entry.createReader();
-                const entries = await new Promise((resolve) => reader.readEntries(resolve));
+                const entries = await readAllEntries(entry.createReader());
                 for (const child of entries) {
                     await traverseEntry(child, pathPrefix + entry.name + '/');
                 }
@@ -684,6 +710,8 @@
     // ============================================================
     const FILE_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
 
+    let hideTimer = null;
+
     function formatSize(bytes) {
         if (bytes === 0) return '0 B';
         const k = 1024, sizes = ['B', 'KB', 'MB', 'GB'];
@@ -692,6 +720,7 @@
     }
 
     function showProgress(label, pct, mbps) {
+        clearTimeout(hideTimer);
         const bar = document.getElementById('transfer-bar');
         bar.style.display = 'block';
         document.getElementById('transfer-name').textContent = label;
@@ -700,7 +729,8 @@
     }
 
     function hideProgress() {
-        setTimeout(() => {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => {
             document.getElementById('transfer-bar').style.display = 'none';
         }, 1200);
     }
@@ -713,34 +743,43 @@
         const row = document.createElement('div');
         row.className = 'fm-row';
 
+        const nameCol = document.createElement('div');
+        nameCol.className = 'fm-name-col';
+
+        const iconSpan = document.createElement('span');
+        iconSpan.className = 'fm-icon';
+        iconSpan.innerHTML = FILE_ICON_SVG;
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'fm-filename';
+        nameSpan.title = displayName;
+        nameSpan.textContent = displayName;
+
+        nameCol.append(iconSpan, nameSpan);
+
+        const sizeCol = document.createElement('div');
+        sizeCol.className = 'fm-size';
+        sizeCol.textContent = formatSize(size);
+
+        const actionCol = document.createElement('div');
+        actionCol.className = 'fm-action';
+
         if (isIncoming) {
-            row.innerHTML = `
-                <div class="fm-name-col">
-                    <span class="fm-icon">${FILE_ICON_SVG}</span>
-                    <span class="fm-filename" title="${displayName}">${displayName}</span>
-                </div>
-                <div class="fm-size">${formatSize(size)}</div>
-                <div class="fm-action">
-                    <a href="${url}" download="${downloadName}" class="btn-save">Simpan</a>
-                </div>
-            `;
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = downloadName;
-            a.click();
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = downloadName;
+            link.className = 'btn-save';
+            link.textContent = 'Simpan';
+            actionCol.appendChild(link);
+            link.click();
         } else {
-            const statusLabel = savedPct >= 15 ? `Terkirim • Hemat ${savedPct}%` : 'Terkirim';
-            row.innerHTML = `
-                <div class="fm-name-col">
-                    <span class="fm-icon">${FILE_ICON_SVG}</span>
-                    <span class="fm-filename" title="${displayName}">${displayName}</span>
-                </div>
-                <div class="fm-size">${formatSize(size)}</div>
-                <div class="fm-action">
-                    <span class="tag-sent">${statusLabel}</span>
-                </div>
-            `;
+            const tag = document.createElement('span');
+            tag.className = 'tag-sent';
+            tag.textContent = savedPct >= 15 ? `Terkirim • -${savedPct}%` : 'Terkirim';
+            actionCol.appendChild(tag);
         }
+
+        row.append(nameCol, sizeCol, actionCol);
         list.prepend(row);
     }
 
@@ -750,14 +789,14 @@
 
     filePicker.addEventListener('change', (e) => {
         if (e.target.files.length > 0) {
-            sendFileList(Array.from(e.target.files));
+            enqueueFiles(Array.from(e.target.files));
             filePicker.value = '';
         }
     });
 
     folderPicker.addEventListener('change', (e) => {
         if (e.target.files.length > 0) {
-            sendFileList(Array.from(e.target.files));
+            enqueueFiles(Array.from(e.target.files));
             folderPicker.value = '';
         }
     });
@@ -776,9 +815,9 @@
         dropzone.classList.remove('dragover');
         if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
             const files = await extractDroppedItems(e.dataTransfer.items);
-            sendFileList(files);
+            enqueueFiles(files);
         } else if (e.dataTransfer.files.length > 0) {
-            sendFileList(Array.from(e.dataTransfer.files));
+            enqueueFiles(Array.from(e.dataTransfer.files));
         }
     });
 </script>
