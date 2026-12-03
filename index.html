@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>P2P Local File Drop</title>
+    <!-- Menggunakan PeerJS CDN untuk koneksi WebRTC P2P -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --primary: #3b82f6;
+            --primary-hover: #2563eb;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --border: #334155;
+            --success: #10b981;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            background-color: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 24px;
+            width: 100%;
+            max-width: 480px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+        }
+
+        h1 {
+            font-size: 1.4rem;
+            text-align: center;
+            margin-bottom: 6px;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: var(--muted);
+            font-size: 0.85rem;
+            margin-bottom: 24px;
+        }
+
+        .box {
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+
+        .label {
+            font-size: 0.8rem;
+            color: var(--muted);
+            margin-bottom: 6px;
+            display: block;
+        }
+
+        .my-id-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .my-id {
+            font-size: 1.5rem;
+            font-weight: 700;
+            letter-spacing: 2px;
+            color: var(--primary);
+        }
+
+        button {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+            font-size: 0.9rem;
+        }
+
+        button:hover {
+            background-color: var(--primary-hover);
+        }
+
+        button:disabled {
+            background-color: var(--border);
+            cursor: not-allowed;
+            color: var(--muted);
+        }
+
+        .btn-outline {
+            background: transparent;
+            border: 1px solid var(--border);
+            padding: 6px 12px;
+            font-size: 0.8rem;
+        }
+
+        .btn-outline:hover {
+            background: var(--border);
+        }
+
+        .connect-row {
+            display: flex;
+            gap: 8px;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-size: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        input[type="text"]:focus {
+            outline: none;
+            border-color: var(--primary);
+        }
+
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.85rem;
+            margin-top: 10px;
+            color: var(--muted);
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: #ef4444;
+        }
+
+        .dot.online { background-color: #eab308; }
+        .dot.connected { background-color: var(--success); }
+
+        .drop-zone {
+            border: 2px dashed var(--border);
+            border-radius: 12px;
+            padding: 28px 16px;
+            text-align: center;
+            cursor: pointer;
+            transition: border-color 0.2s, background 0.2s;
+            margin-top: 12px;
+        }
+
+        .drop-zone:hover, .drop-zone.dragover {
+            border-color: var(--primary);
+            background: rgba(59, 130, 246, 0.08);
+        }
+
+        .drop-zone p {
+            color: var(--muted);
+            font-size: 0.9rem;
+        }
+
+        .progress-container {
+            margin-top: 16px;
+            display: none;
+        }
+
+        .progress-bar-bg {
+            width: 100%;
+            height: 8px;
+            background: var(--bg);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 6px;
+        }
+
+        .progress-bar-fill {
+            height: 100%;
+            width: 0%;
+            background: var(--success);
+            transition: width 0.1s;
+        }
+
+        .file-list {
+            margin-top: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .file-item {
+            background: var(--bg);
+            padding: 10px 12px;
+            border-radius: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.85rem;
+        }
+
+        .file-item a {
+            color: var(--success);
+            text-decoration: none;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>⚡ Local P2P Drop</h1>
+    <p class="subtitle">Transfer file langsung via Wi-Fi / Hotspot tanpa kuota upload</p>
+
+    <!-- ID Perangkat Sendiri -->
+    <div class="box">
+        <span class="label">ID Perangkat Ini:</span>
+        <div class="my-id-row">
+            <span class="my-id" id="my-id">MEMUAT...</span>
+            <button class="btn-outline" onclick="copyId()">Salin ID</button>
+        </div>
+        <div class="status">
+            <div class="dot" id="status-dot"></div>
+            <span id="status-text">Menghubungkan ke signaling server...</span>
+        </div>
+    </div>
+
+    <!-- Koneksi ke Perangkat Lawan -->
+    <div class="box">
+        <span class="label">Hubungkan ke Perangkat Tujuan (HP / Laptop):</span>
+        <div class="connect-row">
+            <input type="text" id="peer-id-input" placeholder="Masukkan 4 Digit ID" maxlength="6">
+            <button id="connect-btn" onclick="connectToPeer()">Hubungkan</button>
+        </div>
+    </div>
+
+    <!-- Area Kirim File -->
+    <div class="box" id="transfer-box" style="opacity: 0.5; pointer-events: none;">
+        <span class="label">Kirim File:</span>
+        <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
+            <p>Klik untuk pilih file atau seret file ke sini</p>
+            <input type="file" id="file-input" multiple style="display: none;">
+        </div>
+
+        <div class="progress-container" id="progress-container">
+            <div style="display: flex; justify-content: space-between; font-size: 0.8rem;">
+                <span id="transfer-label">Mengirim...</span>
+                <span id="transfer-percent">0%</span>
+            </div>
+            <div class="progress-bar-bg">
+                <div class="progress-bar-fill" id="progress-fill"></div>
+            </div>
+        </div>
+
+        <div class="file-list" id="file-list"></div>
+    </div>
+</div>
+
+<script>
+    // Generate ID pendek 4 karakter agar mudah diketik di HP/Laptop
+    function generateShortId() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let id = '';
+        for (let i = 0; i < 4; i++) {
+            id += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        return id;
+    }
+
+    const myShortId = generateShortId();
+    // Prefix unik agar tidak bentrok dengan pengguna PeerJS publik lain
+    const peerPrefix = 'pajrul-drop-'; 
+    const peer = new Peer(peerPrefix + myShortId);
+
+    let conn = null;
+    const CHUNK_SIZE = 64 * 1024; // 64KB per chunk agar stabil di browser HP & Laptop
+
+    const statusDot = document.getElementById('status-dot');
+    const statusText = document.getElementById('status-text');
+    const myIdEl = document.getElementById('my-id');
+    const transferBox = document.getElementById('transfer-box');
+
+    // Saat Peer siap
+    peer.on('open', (id) => {
+        myIdEl.textContent = myShortId;
+        statusDot.classList.add('online');
+        statusText.textContent = 'Siap. Masukkan ID perangkat lain atau tunggu koneksi.';
+    });
+
+    peer.on('error', (err) => {
+        console.error(err);
+        statusText.textContent = 'Error: ' + err.type;
+    });
+
+    // Menerima koneksi masuk dari perangkat lain
+    peer.on('connection', (incomingConn) => {
+        if (conn && conn.open) {
+            incomingConn.close();
+            return;
+        }
+        conn = incomingConn;
+        setupConnection();
+    });
+
+    // Menghubungkan ke perangkat tujuan
+    function connectToPeer() {
+        const targetId = document.getElementById('peer-id-input').value.trim().toUpperCase();
+        if (!targetId) return alert('Masukkan ID tujuan terlebih dahulu!');
+        if (targetId === myShortId) return alert('Tidak bisa terhubung ke ID sendiri!');
+
+        statusText.textContent = 'Menghubungkan ke ' + targetId + '...';
+        conn = peer.connect(peerPrefix + targetId, { reliable: true });
+        setupConnection();
+    }
+
+    // Mengatur event setelah terhubung P2P
+    function setupConnection() {
+        conn.on('open', () => {
+            const remoteShortId = conn.peer.replace(peerPrefix, '');
+            statusDot.className = 'dot connected';
+            statusText.textContent = 'Terhubung dengan ' + remoteShortId + ' (P2P Aktif)';
+            transferBox.style.opacity = '1';
+            transferBox.style.pointerEvents = 'auto';
+        });
+
+        conn.on('close', () => {
+            statusDot.className = 'dot online';
+            statusText.textContent = 'Koneksi terputus.';
+            transferBox.style.opacity = '0.5';
+            transferBox.style.pointerEvents = 'none';
+            conn = null;
+        });
+
+        // Variabel penampung file yang diterima
+        let incomingFileInfo = null;
+        let receivedBuffers = [];
+        let receivedBytes = 0;
+
+        conn.on('data', (data) => {
+            // 1. Menerima metadata file
+            if (data.type === 'file-meta') {
+                incomingFileInfo = data;
+                receivedBuffers = [];
+                receivedBytes = 0;
+                showProgress(`Menerima: ${data.name}`, 0);
+            } 
+            // 2. Menerima potongan (chunk) binary file
+            else if (data instanceof ArrayBuffer || data instanceof Uint8Array) {
+                receivedBuffers.push(data);
+                receivedBytes += data.byteLength;
+                const percent = Math.round((receivedBytes / incomingFileInfo.size) * 100);
+                showProgress(`Menerima: ${incomingFileInfo.name}`, percent);
+
+                // Jika semua chunk sudah terkumpul
+                if (receivedBytes >= incomingFileInfo.size) {
+                    const blob = new Blob(receivedBuffers, { type: incomingFileInfo.fileType });
+                    const url = URL.createObjectURL(blob);
+                    addFileToList(incomingFileInfo.name, url, incomingFileInfo.size, true);
+                    hideProgress();
+                    incomingFileInfo = null;
+                    receivedBuffers = [];
+                }
+            }
+        });
+    }
+
+    // Fungsi Mengirim File secara bertahap (Chunking)
+    async function sendFiles(files) {
+        if (!conn || !conn.open) return alert('Belum terhubung ke perangkat lain!');
+
+        for (const file of files) {
+            // Kirim info file terlebih dahulu
+            conn.send({
+                type: 'file-meta',
+                name: file.name,
+                size: file.size,
+                fileType: file.type
+            });
+
+            showProgress(`Mengirim: ${file.name}`, 0);
+
+            let offset = 0;
+            while (offset < file.size) {
+                const slice = file.slice(offset, offset + CHUNK_SIZE);
+                const buffer = await slice.arrayBuffer();
+                
+                // Cegah buffer overflow pada WebRTC DataChannel
+                while (conn.dataChannel.bufferedAmount > 1024 * 1024) {
+                    await new Promise(r => setTimeout(r, 10));
+                }
+
+                conn.send(buffer);
+                offset += buffer.byteLength;
+
+                const percent = Math.round((offset / file.size) * 100);
+                showProgress(`Mengirim: ${file.name}`, percent);
+            }
+
+            addFileToList(file.name, null, file.size, false);
+            hideProgress();
+        }
+    }
+
+    // UI Helpers
+    function copyId() {
+        navigator.clipboard.writeText(myShortId);
+        alert('ID ' + myShortId + ' disalin!');
+    }
+
+    function showProgress(label, percent) {
+        const container = document.getElementById('progress-container');
+        container.style.display = 'block';
+        document.getElementById('transfer-label').textContent = label;
+        document.getElementById('transfer-percent').textContent = percent + '%';
+        document.getElementById('progress-fill').style.width = percent + '%';
+    }
+
+    function hideProgress() {
+        setTimeout(() => {
+            document.getElementById('progress-container').style.display = 'none';
+        }, 1500);
+    }
+
+    function formatBytes(bytes) {
+        if (bytes === 0) return '0 B';
+        const k = 1024;
+        const sizes = ['B', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
+
+    function addFileToList(name, url, size, isReceived) {
+        const list = document.getElementById('file-list');
+        const item = document.createElement('div');
+        item.className = 'file-item';
+        
+        if (isReceived) {
+            item.innerHTML = `
+                <span>📥 ${name} (${formatBytes(size)})</span>
+                <a href="${url}" download="${name}">Simpan</a>
+            `;
+            // Otomatis trigger download di browser
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = name;
+            a.click();
+        } else {
+            item.innerHTML = `
+                <span>📤 ${name} (${formatBytes(size)})</span>
+                <span style="color: var(--muted)">Terkirim</span>
+            `;
+        }
+        list.prepend(item);
+    }
+
+    // Event Listener Input & Drag-Drop
+    const fileInput = document.getElementById('file-input');
+    const dropZone = document.getElementById('drop-zone');
+
+    fileInput.addEventListener('change', (e) => {
+        if (e.target.files.length > 0) {
+            sendFiles(e.target.files);
+            fileInput.value = '';
+        }
+    });
+
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('dragover');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('dragover');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('dragover');
+        if (e.dataTransfer.files.length > 0) {
+            sendFiles(e.dataTransfer.files);
+        }
+    });
+</script>
+
+</body>
+</html>
