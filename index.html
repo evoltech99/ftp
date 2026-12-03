@@ -10,7 +10,6 @@
         :root {
             --bg: #09090b;
             --surface: #121215;
-            --surface-hover: #1c1c21;
             --border: #27272a;
             --primary: #fafafa;
             --primary-text: #09090b;
@@ -35,7 +34,6 @@
             overflow: hidden;
         }
 
-        /* Mode Transparan saat streaming aktif di OBS / PC */
         body.obs-live {
             background: transparent !important;
         }
@@ -106,21 +104,52 @@
             line-height: 1.5;
         }
 
+        /* contain = tampil utuh sesuai proporsi asli HP (tidak di-zoom/terpotong) */
         #remote-video {
             position: fixed;
             inset: 0;
-            width: 100vw;
-            height: 100vh;
-            object-fit: cover;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
             display: none;
-            background: #000;
+            background: transparent;
+        }
+
+        #remote-video.fill-mode {
+            object-fit: cover;
         }
 
         #remote-video.mirrored {
             transform: scaleX(-1);
         }
 
-        /* Tombol unmute muncul hanya jika browser memblokir autoplay audio */
+        /* Kontrol melayang saat kursor diarahkan ke layar PC */
+        .pc-hover-bar {
+            position: fixed;
+            top: 14px;
+            right: 14px;
+            display: none;
+            gap: 8px;
+            opacity: 0;
+            transition: opacity 0.2s;
+            z-index: 25;
+        }
+
+        body.obs-live:hover .pc-hover-bar {
+            opacity: 1;
+        }
+
+        .pc-pill-btn {
+            background: rgba(9, 9, 11, 0.8);
+            color: var(--text);
+            border: 1px solid var(--border);
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 0.75rem;
+            cursor: pointer;
+            backdrop-filter: blur(6px);
+        }
+
         .unmute-btn {
             position: fixed;
             bottom: 24px;
@@ -153,7 +182,7 @@
         #local-video {
             width: 100%;
             height: 100%;
-            object-fit: cover;
+            object-fit: contain;
         }
 
         #local-video.mirrored {
@@ -223,7 +252,6 @@
             justify-content: center;
             cursor: pointer;
             backdrop-filter: blur(6px);
-            transition: background 0.15s, border-color 0.15s;
         }
 
         .ctrl-btn.off {
@@ -238,7 +266,6 @@
             border-color: var(--primary);
         }
 
-        /* Mic Audio Meter Bar */
         .mic-meter-wrap {
             width: 140px;
             height: 4px;
@@ -272,11 +299,16 @@
                 <div id="qrcode"></div>
             </div>
             <div class="qr-desc">
-                Kamera dan mikrofon HP akan langsung tampil sebagai overlay di layar ini.
+                Kamera dan mikrofon HP akan langsung tampil di layar ini.
             </div>
         </div>
 
         <video id="remote-video" autoplay playsinline></video>
+
+        <div class="pc-hover-bar" id="pc-hover-bar">
+            <button class="pc-pill-btn" id="btn-fit-toggle">Mode: Utuh (Fit)</button>
+        </div>
+
         <button class="unmute-btn" id="unmute-btn">Ketuk untuk mengaktifkan suara</button>
     </div>
 
@@ -305,9 +337,9 @@
                     <option value="user">Kamera Depan</option>
                 </select>
                 <select id="res-select" class="select-pill" title="Resolusi">
-                    <option value="720">720p HD</option>
-                    <option value="1080" selected>1080p FHD</option>
-                    <option value="480">480p SD</option>
+                    <option value="480">480p (Ultra Cepat)</option>
+                    <option value="720" selected>720p HD (Stabil)</option>
+                    <option value="1080">1080p FHD</option>
                 </select>
                 <select id="fps-select" class="select-pill" title="FPS">
                     <option value="30" selected>30 FPS</option>
@@ -316,24 +348,20 @@
             </div>
 
             <div class="actions-row">
-                <!-- Toggle Mic -->
                 <button class="ctrl-btn" id="btn-mic" title="Mikrofon">
                     <svg id="icon-mic-on" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
                     <svg id="icon-mic-off" style="display:none" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"></line><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"></path><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
                 </button>
 
-                <!-- Toggle Kamera -->
                 <button class="ctrl-btn" id="btn-cam" title="Kamera">
                     <svg id="icon-cam-on" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"></path><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>
                     <svg id="icon-cam-off" style="display:none" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
                 </button>
 
-                <!-- Switch Kamera Depan/Belakang -->
                 <button class="ctrl-btn" id="btn-flip" title="Balik Kamera">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11A8.1 8.1 0 0 0 4.5 9M4 5v4h4"></path><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"></path></svg>
                 </button>
 
-                <!-- Mirror Horizontal -->
                 <button class="ctrl-btn" id="btn-mirror" title="Mirror Gambar">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 3 12 9 6"></polyline><polyline points="15 6 21 12 15 18"></polyline><line x1="12" y1="3" x2="12" y2="21"></line></svg>
                 </button>
@@ -349,8 +377,7 @@
     const peer = new Peer({
         config: {
             iceServers: [
-                { urls: 'stun:stun.l.google.com:19302' },
-                { urls: 'stun:stun1.l.google.com:19302' }
+                { urls: 'stun:stun.l.google.com:19302' }
             ]
         }
     });
@@ -364,7 +391,15 @@
         const qrCard = document.getElementById('qr-card');
         const remoteVideo = document.getElementById('remote-video');
         const unmuteBtn = document.getElementById('unmute-btn');
-        let controlConn = null;
+        const hoverBar = document.getElementById('pc-hover-bar');
+        const btnFitToggle = document.getElementById('btn-fit-toggle');
+        let isFillMode = false;
+
+        btnFitToggle.addEventListener('click', () => {
+            isFillMode = !isFillMode;
+            remoteVideo.classList.toggle('fill-mode', isFillMode);
+            btnFitToggle.textContent = isFillMode ? 'Mode: Penuh (Crop)' : 'Mode: Utuh (Fit)';
+        });
 
         peer.on('open', (myId) => {
             rxDot.className = 'dot ready';
@@ -381,9 +416,7 @@
             });
         });
 
-        // Data channel untuk sinkronisasi status Mirror & Putus koneksi
         peer.on('connection', (conn) => {
-            controlConn = conn;
             conn.on('data', (msg) => {
                 if (msg && msg.type === 'mirror') {
                     remoteVideo.classList.toggle('mirrored', Boolean(msg.value));
@@ -392,14 +425,23 @@
             conn.on('close', resetToQR);
         });
 
-        // Menerima Video + Audio Stream dari HP
         peer.on('call', (call) => {
             call.answer();
+
+            // Paksa jitter buffer 0 detik agar tidak ada delay antrean frame di PC
+            if (call.peerConnection) {
+                call.peerConnection.getReceivers().forEach(receiver => {
+                    if ('playoutDelayHint' in receiver) {
+                        receiver.playoutDelayHint = 0;
+                    }
+                });
+            }
 
             call.on('stream', (remoteStream) => {
                 document.body.classList.add('obs-live');
                 qrCard.style.display = 'none';
                 remoteVideo.style.display = 'block';
+                hoverBar.style.display = 'flex';
                 remoteVideo.srcObject = remoteStream;
 
                 remoteVideo.play().catch(() => {
@@ -422,6 +464,7 @@
             document.body.classList.remove('obs-live');
             remoteVideo.srcObject = null;
             remoteVideo.style.display = 'none';
+            hoverBar.style.display = 'none';
             unmuteBtn.style.display = 'none';
             qrCard.style.display = 'flex';
             rxDot.className = 'dot ready';
@@ -458,7 +501,6 @@
         let audioCtx = null;
         let meterAnimId = null;
 
-        // Cegah layar HP mati saat streaming (Wake Lock)
         async function requestWakeLock() {
             try {
                 if ('wakeLock' in navigator) {
@@ -469,6 +511,23 @@
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') requestWakeLock();
         });
+
+        // Terapkan batas bitrate & prioritas frame rate agar Wi-Fi tidak macet
+        async function tuneSenderBitrate(pc, targetHeight) {
+            if (!pc) return;
+            const maxBitrate = targetHeight >= 1080 ? 4500000 : (targetHeight >= 720 ? 2200000 : 1000000);
+            for (const sender of pc.getSenders()) {
+                if (sender.track && sender.track.kind === 'video') {
+                    try {
+                        const params = sender.getParameters();
+                        if (!params.encodings) params.encodings = [{}];
+                        params.encodings[0].maxBitrate = maxBitrate;
+                        params.degradationPreference = 'maintain-framerate';
+                        await sender.setParameters(params);
+                    } catch (_) {}
+                }
+            }
+        }
 
         async function enumerateCameras() {
             try {
@@ -533,10 +592,12 @@
             try {
                 localStream = await navigator.mediaDevices.getUserMedia({
                     video: videoConstraint,
+                    // Matikan DSP audio berat di HP agar latensi suara minimal
                     audio: {
-                        echoCancellation: true,
-                        noiseSuppression: true,
-                        autoGainControl: true
+                        echoCancellation: false,
+                        noiseSuppression: false,
+                        autoGainControl: false,
+                        latency: 0
                     }
                 });
             } catch (err) {
@@ -545,7 +606,6 @@
                 return;
             }
 
-            // Terapkan status mute/hide saat ganti kamera/resolusi
             localStream.getAudioTracks().forEach(t => t.enabled = micEnabled);
             localStream.getVideoTracks().forEach(t => t.enabled = camEnabled);
 
@@ -563,7 +623,6 @@
                 requestWakeLock();
             }
 
-            // Ganti track tanpa memutus koneksi WebRTC jika sudah tersambung
             if (mediaCall && mediaCall.peerConnection) {
                 const senders = mediaCall.peerConnection.getSenders();
                 const newVideoTrack = localStream.getVideoTracks()[0];
@@ -574,12 +633,13 @@
 
                 if (vSender && newVideoTrack) await vSender.replaceTrack(newVideoTrack);
                 if (aSender && newAudioTrack) await aSender.replaceTrack(newAudioTrack);
+                await tuneSenderBitrate(mediaCall.peerConnection, height);
             } else {
-                connectToReceiver();
+                connectToReceiver(height);
             }
         }
 
-        function connectToReceiver() {
+        function connectToReceiver(height) {
             if (!peer.id || !localStream) return;
 
             dataConn = peer.connect(targetPeerId, { reliable: true });
@@ -590,6 +650,14 @@
             mediaCall = peer.call(targetPeerId, localStream);
             txDot.className = 'dot live';
             txStatus.textContent = 'Live ke Overlay';
+
+            if (mediaCall.peerConnection) {
+                mediaCall.peerConnection.addEventListener('connectionstatechange', () => {
+                    if (mediaCall.peerConnection.connectionState === 'connected') {
+                        tuneSenderBitrate(mediaCall.peerConnection, height);
+                    }
+                });
+            }
 
             mediaCall.on('close', () => {
                 txDot.className = 'dot';
@@ -606,7 +674,6 @@
             txStatus.textContent = 'Gagal terhubung';
         });
 
-        // Event Listeners Kontrol HP
         cameraSelect.addEventListener('change', () => startMediaStream(false));
         resSelect.addEventListener('change', () => startMediaStream(false));
         fpsSelect.addEventListener('change', () => startMediaStream(false));
