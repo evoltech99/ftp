@@ -70,7 +70,7 @@
 
         .main {
             flex: 1;
-            max-width: 680px;
+            max-width: 700px;
             width: 100%;
             margin: 0 auto;
             padding: 24px 16px;
@@ -122,12 +122,19 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            gap: 12px;
+            gap: 10px;
+            flex-wrap: wrap;
         }
 
         .fm-path {
             font-size: 0.82rem;
             color: var(--muted);
+        }
+
+        .toolbar-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
         }
 
         .btn-upload {
@@ -144,9 +151,22 @@
             border: none;
         }
 
-        .btn-upload:hover {
-            opacity: 0.9;
+        .btn-secondary {
+            background: transparent;
+            color: var(--text);
+            border: 1px solid var(--border);
+            padding: 7px 12px;
+            border-radius: 6px;
+            font-size: 0.82rem;
+            font-weight: 500;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
         }
+
+        .btn-upload:hover { opacity: 0.9; }
+        .btn-secondary:hover { background: var(--surface-hover); }
 
         .sr-only {
             position: absolute;
@@ -157,7 +177,7 @@
         }
 
         .fm-dropzone {
-            padding: 24px 16px;
+            padding: 22px 16px;
             text-align: center;
             border-bottom: 1px solid var(--border);
             color: var(--muted);
@@ -184,6 +204,13 @@
             font-size: 0.78rem;
             margin-bottom: 6px;
             color: var(--muted);
+            gap: 8px;
+        }
+
+        .transfer-info span:first-child {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .progress-track {
@@ -203,7 +230,7 @@
 
         .fm-header-row {
             display: grid;
-            grid-template-columns: 1fr 85px 85px;
+            grid-template-columns: 1fr 80px 120px;
             padding: 10px 16px;
             font-size: 0.75rem;
             color: var(--muted);
@@ -227,7 +254,7 @@
 
         .fm-row {
             display: grid;
-            grid-template-columns: 1fr 85px 85px;
+            grid-template-columns: 1fr 80px 120px;
             align-items: center;
             padding: 11px 16px;
             border-bottom: 1px solid var(--border);
@@ -235,13 +262,8 @@
             gap: 8px;
         }
 
-        .fm-row:last-child {
-            border-bottom: none;
-        }
-
-        .fm-row:hover {
-            background: var(--surface-hover);
-        }
+        .fm-row:last-child { border-bottom: none; }
+        .fm-row:hover { background: var(--surface-hover); }
 
         .fm-name-col {
             display: flex;
@@ -283,13 +305,11 @@
             display: inline-block;
         }
 
-        .btn-save:hover {
-            background: var(--surface-hover);
-        }
+        .btn-save:hover { background: var(--surface-hover); }
 
         .tag-sent {
             color: var(--muted);
-            font-size: 0.78rem;
+            font-size: 0.76rem;
         }
     </style>
 </head>
@@ -317,15 +337,25 @@
     <div class="fm-workspace" id="fm-workspace">
         <div class="fm-toolbar">
             <div class="fm-path">Daftar File</div>
-            <label for="file-picker" class="btn-upload">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-                <span>Pilih File</span>
-            </label>
+            <div class="toolbar-actions">
+                <!-- Tombol Folder hanya tampil di browser Desktop yang mendukung webkitdirectory -->
+                <label for="folder-picker" class="btn-secondary" id="folder-btn" style="display:none;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                    <span>Pilih Folder</span>
+                </label>
+                <label for="file-picker" class="btn-upload">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    <span>Pilih File</span>
+                </label>
+            </div>
+            <!-- Input multi-file universal (termasuk arsip ZIP/RAR/7Z untuk folder dari Android) -->
             <input type="file" id="file-picker" class="sr-only" multiple>
+            <!-- Input folder untuk Desktop -->
+            <input type="file" id="folder-picker" class="sr-only" webkitdirectory directory multiple>
         </div>
 
         <div class="fm-dropzone" id="dropzone" onclick="document.getElementById('file-picker').click()">
-            Pilih atau seret file ke sini
+            <span id="dropzone-text">Pilih beberapa file sekaligus atau arsip folder (.zip)</span>
         </div>
 
         <div class="transfer-bar" id="transfer-bar">
@@ -358,9 +388,83 @@
     const qrPanel = document.getElementById('qr-panel');
     const fmWorkspace = document.getElementById('fm-workspace');
 
+    // Deteksi dukungan folder picker (Android/iOS tidak mendukung webkitdirectory)
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const folderInput = document.getElementById('folder-picker');
+    if (!isMobile && 'webkitdirectory' in folderInput) {
+        document.getElementById('folder-btn').style.display = 'inline-flex';
+        document.getElementById('dropzone-text').textContent = 'Pilih file, pilih folder, atau seret ke sini';
+    }
+
+    // ============================================================
+    // CUSTOM BINARY CODEC (SPEED OPTIMIZER: ENCODE & DECODE)
+    // Struktur Paket: [1 Byte Flag] + [Payload Biner]
+    // Flag 0x00 = Raw Binary | Flag 0x01 = Deflate-Raw Compressed
+    // ============================================================
+    async function encodeChunk(arrayBuffer, useCompression) {
+        const rawView = new Uint8Array(arrayBuffer);
+
+        if (!useCompression || typeof CompressionStream === 'undefined') {
+            const packet = new Uint8Array(1 + rawView.byteLength);
+            packet[0] = 0x00;
+            packet.set(rawView, 1);
+            return packet.buffer;
+        }
+
+        const cs = new CompressionStream('deflate-raw');
+        const writer = cs.writable.getWriter();
+        writer.write(rawView);
+        writer.close();
+
+        const compressedBuffer = await new Response(cs.readable).arrayBuffer();
+        const compView = new Uint8Array(compressedBuffer);
+
+        if (compView.byteLength >= rawView.byteLength) {
+            const packet = new Uint8Array(1 + rawView.byteLength);
+            packet[0] = 0x00;
+            packet.set(rawView, 1);
+            return packet.buffer;
+        }
+
+        const packet = new Uint8Array(1 + compView.byteLength);
+        packet[0] = 0x01;
+        packet.set(compView, 1);
+        return packet.buffer;
+    }
+
+    async function decodeChunk(arrayBuffer) {
+        const view = arrayBuffer instanceof ArrayBuffer
+            ? new Uint8Array(arrayBuffer)
+            : new Uint8Array(arrayBuffer.buffer, arrayBuffer.byteOffset, arrayBuffer.byteLength);
+
+        const flag = view[0];
+        const payload = view.subarray(1);
+
+        if (flag === 0x00) {
+            return payload;
+        }
+
+        const ds = new DecompressionStream('deflate-raw');
+        const writer = ds.writable.getWriter();
+        writer.write(payload);
+        writer.close();
+
+        const decompressedBuffer = await new Response(ds.readable).arrayBuffer();
+        return new Uint8Array(decompressedBuffer);
+    }
+
+    async function shouldCompressFile(file) {
+        if (typeof CompressionStream === 'undefined' || file.size < 16384) return false;
+        const sampleSlice = await file.slice(0, 65536).arrayBuffer();
+        const encoded = await encodeChunk(sampleSlice, true);
+        return encoded.byteLength < (sampleSlice.byteLength * 0.85);
+    }
+
+    // ============================================================
+    // KONEKSI PEER-TO-PEER LOKAL (QR AUTO-CONNECT)
+    // ============================================================
     const urlParams = new URLSearchParams(window.location.search);
     const targetPeerId = urlParams.get('connect');
-
     let activeConn = null;
 
     const peer = new Peer({
@@ -405,11 +509,13 @@
         statusText.textContent = 'Gagal terhubung';
     });
 
+    // Antrean decode berurutan agar potongan file tidak tertukar urutannya
     let incomingMeta = null;
     let receivedBuffers = [];
     let receivedBytes = 0;
     let receiveStart = 0;
     let ackReceived = false;
+    let decodeQueue = Promise.resolve();
 
     function setupConnection(conn) {
         activeConn = conn;
@@ -428,39 +534,43 @@
         conn.on('data', (data) => {
             if (data && typeof data === 'object' && !(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) {
                 if (data.type === 'meta') {
-                    incomingMeta = data;
-                    receivedBuffers = [];
-                    receivedBytes = 0;
-                    receiveStart = performance.now();
-                    showProgress(`Menerima ${data.name}`, 0, 0);
+                    decodeQueue = decodeQueue.then(() => {
+                        incomingMeta = data;
+                        receivedBuffers = [];
+                        receivedBytes = 0;
+                        receiveStart = performance.now();
+                        showProgress(`Menerima ${data.displayName}`, 0, 0);
+                    });
                 } else if (data.type === 'done-ack') {
                     ackReceived = true;
                 }
                 return;
             }
 
-            if (!incomingMeta) return;
-            const chunk = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-            receivedBuffers.push(chunk);
-            receivedBytes += chunk.byteLength;
+            decodeQueue = decodeQueue.then(async () => {
+                if (!incomingMeta) return;
+                const chunk = await decodeChunk(data);
+                receivedBuffers.push(chunk);
+                receivedBytes += chunk.byteLength;
 
-            const elapsed = (performance.now() - receiveStart) / 1000;
-            const mbps = elapsed > 0 ? (receivedBytes / (1024 * 1024)) / elapsed : 0;
-            const pct = Math.min(100, Math.round((receivedBytes / incomingMeta.size) * 100));
+                const elapsed = (performance.now() - receiveStart) / 1000;
+                const mbps = elapsed > 0 ? (receivedBytes / (1024 * 1024)) / elapsed : 0;
+                const pct = Math.min(100, Math.round((receivedBytes / incomingMeta.size) * 100));
 
-            showProgress(`Menerima ${incomingMeta.name}`, pct, mbps);
+                showProgress(`Menerima ${incomingMeta.displayName}`, pct, mbps);
 
-            if (receivedBytes >= incomingMeta.size) {
-                const blob = new Blob(receivedBuffers, { type: incomingMeta.fileType });
-                const url = URL.createObjectURL(blob);
-                addFileRow(incomingMeta.name, incomingMeta.size, url, true);
-                hideProgress();
+                if (receivedBytes >= incomingMeta.size) {
+                    const blob = new Blob(receivedBuffers, { type: incomingMeta.fileType });
+                    const url = URL.createObjectURL(blob);
+                    addFileRow(incomingMeta.displayName, incomingMeta.downloadName, incomingMeta.size, url, true, 0);
+                    hideProgress();
 
-                conn.send({ type: 'done-ack' });
+                    conn.send({ type: 'done-ack' });
 
-                incomingMeta = null;
-                receivedBuffers = [];
-            }
+                    incomingMeta = null;
+                    receivedBuffers = [];
+                }
+            });
         });
 
         conn.on('close', () => {
@@ -469,40 +579,55 @@
         });
     }
 
-    async function sendFiles(files) {
-        if (!activeConn || !activeConn.open) return;
+    // ============================================================
+    // PENGIRIMAN FILE & FOLDER DENGAN ENCODER OTOMATIS
+    // ============================================================
+    async function sendFileList(fileArray) {
+        if (!activeConn || !activeConn.open || fileArray.length === 0) return;
 
         const CHUNK_SIZE = 64 * 1024;
         const dc = activeConn.dataChannel;
 
-        for (const file of files) {
+        for (const file of fileArray) {
+            // Abaikan file sistem tersembunyi (seperti .DS_Store / Thumbs.db)
+            if (file.name === '.DS_Store' || file.name === 'Thumbs.db') continue;
+
+            const relPath = file.webkitRelativePath || file.customPath || file.name;
+            const downloadName = relPath.replace(/\//g, '__');
+
             ackReceived = false;
+            const useCompression = await shouldCompressFile(file);
+
             activeConn.send({
                 type: 'meta',
-                name: file.name,
+                displayName: relPath,
+                downloadName: downloadName,
                 size: file.size,
                 fileType: file.type || 'application/octet-stream'
             });
 
             const startTime = performance.now();
             let offset = 0;
-            showProgress(`Mengirim ${file.name}`, 0, 0);
+            let totalWireBytes = 0;
+            showProgress(`Mengirim ${relPath}`, 0, 0);
 
             while (offset < file.size) {
                 const slice = file.slice(offset, offset + CHUNK_SIZE);
-                const buffer = await slice.arrayBuffer();
+                const rawBuffer = await slice.arrayBuffer();
+                const encodedPacket = await encodeChunk(rawBuffer, useCompression);
 
                 while (dc && dc.bufferedAmount > 1024 * 1024) {
                     await new Promise(r => setTimeout(r, 5));
                 }
 
-                activeConn.send(buffer);
-                offset += buffer.byteLength;
+                activeConn.send(encodedPacket);
+                offset += rawBuffer.byteLength;
+                totalWireBytes += encodedPacket.byteLength;
 
                 const elapsed = (performance.now() - startTime) / 1000;
                 const mbps = elapsed > 0 ? (offset / (1024 * 1024)) / elapsed : 0;
                 const pct = Math.min(99, Math.round((offset / file.size) * 100));
-                showProgress(`Mengirim ${file.name}`, pct, mbps);
+                showProgress(`Mengirim ${relPath}`, pct, mbps);
             }
 
             let wait = 0;
@@ -513,13 +638,50 @@
 
             const totalElapsed = (performance.now() - startTime) / 1000;
             const avgMbps = totalElapsed > 0 ? (file.size / (1024 * 1024)) / totalElapsed : 0;
+            const savedPct = file.size > 0
+                ? Math.max(0, Math.round((1 - (totalWireBytes / file.size)) * 100))
+                : 0;
 
-            showProgress(`Selesai ${file.name}`, 100, avgMbps);
-            addFileRow(file.name, file.size, null, false);
+            showProgress(`Selesai ${relPath}`, 100, avgMbps);
+            addFileRow(relPath, downloadName, file.size, null, false, savedPct);
             hideProgress();
         }
     }
 
+    // Ekstrak seluruh isi folder secara rekursif saat Drag & Drop di Desktop
+    async function extractDroppedItems(dataTransferItems) {
+        const files = [];
+        async function traverseEntry(entry, pathPrefix = '') {
+            if (entry.isFile) {
+                const file = await new Promise((resolve) => entry.file(resolve));
+                file.customPath = pathPrefix + file.name;
+                files.push(file);
+            } else if (entry.isDirectory) {
+                const reader = entry.createReader();
+                const entries = await new Promise((resolve) => reader.readEntries(resolve));
+                for (const child of entries) {
+                    await traverseEntry(child, pathPrefix + entry.name + '/');
+                }
+            }
+        }
+
+        const entries = [];
+        for (const item of dataTransferItems) {
+            if (item.webkitGetAsEntry) {
+                const entry = item.webkitGetAsEntry();
+                if (entry) entries.push(entry);
+            }
+        }
+
+        for (const entry of entries) {
+            await traverseEntry(entry, '');
+        }
+        return files;
+    }
+
+    // ============================================================
+    // UI HELPERS
+    // ============================================================
     const FILE_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
 
     function formatSize(bytes) {
@@ -543,7 +705,7 @@
         }, 1200);
     }
 
-    function addFileRow(name, size, url, isIncoming) {
+    function addFileRow(displayName, downloadName, size, url, isIncoming, savedPct) {
         const empty = document.getElementById('fm-empty');
         if (empty) empty.remove();
 
@@ -555,26 +717,27 @@
             row.innerHTML = `
                 <div class="fm-name-col">
                     <span class="fm-icon">${FILE_ICON_SVG}</span>
-                    <span class="fm-filename" title="${name}">${name}</span>
+                    <span class="fm-filename" title="${displayName}">${displayName}</span>
                 </div>
                 <div class="fm-size">${formatSize(size)}</div>
                 <div class="fm-action">
-                    <a href="${url}" download="${name}" class="btn-save">Simpan</a>
+                    <a href="${url}" download="${downloadName}" class="btn-save">Simpan</a>
                 </div>
             `;
             const a = document.createElement('a');
             a.href = url;
-            a.download = name;
+            a.download = downloadName;
             a.click();
         } else {
+            const statusLabel = savedPct >= 15 ? `Terkirim • Hemat ${savedPct}%` : 'Terkirim';
             row.innerHTML = `
                 <div class="fm-name-col">
                     <span class="fm-icon">${FILE_ICON_SVG}</span>
-                    <span class="fm-filename" title="${name}">${name}</span>
+                    <span class="fm-filename" title="${displayName}">${displayName}</span>
                 </div>
                 <div class="fm-size">${formatSize(size)}</div>
                 <div class="fm-action">
-                    <span class="tag-sent">Terkirim</span>
+                    <span class="tag-sent">${statusLabel}</span>
                 </div>
             `;
         }
@@ -582,12 +745,20 @@
     }
 
     const filePicker = document.getElementById('file-picker');
+    const folderPicker = document.getElementById('folder-picker');
     const dropzone = document.getElementById('dropzone');
 
     filePicker.addEventListener('change', (e) => {
         if (e.target.files.length > 0) {
-            sendFiles(e.target.files);
+            sendFileList(Array.from(e.target.files));
             filePicker.value = '';
+        }
+    });
+
+    folderPicker.addEventListener('change', (e) => {
+        if (e.target.files.length > 0) {
+            sendFileList(Array.from(e.target.files));
+            folderPicker.value = '';
         }
     });
 
@@ -600,11 +771,14 @@
         dropzone.classList.remove('dragover');
     });
 
-    dropzone.addEventListener('drop', (e) => {
+    dropzone.addEventListener('drop', async (e) => {
         e.preventDefault();
         dropzone.classList.remove('dragover');
-        if (e.dataTransfer.files.length > 0) {
-            sendFiles(e.dataTransfer.files);
+        if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+            const files = await extractDroppedItems(e.dataTransfer.items);
+            sendFileList(files);
+        } else if (e.dataTransfer.files.length > 0) {
+            sendFileList(Array.from(e.dataTransfer.files));
         }
     });
 </script>
