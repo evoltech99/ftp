@@ -1,10 +1,9 @@
-
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LocalDrop</title>
+    <title>Kirim File</title>
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
@@ -18,7 +17,6 @@
             --text: #f4f4f5;
             --muted: #a1a1aa;
             --success: #22c55e;
-            --warn: #f59e0b;
             --danger: #ef4444;
         }
 
@@ -76,26 +74,6 @@
             width: 100%;
             margin: 0 auto;
             padding: 24px 16px;
-            display: flex;
-            flex-direction: column;
-            gap: 14px;
-        }
-
-        .net-banner {
-            background: rgba(245, 158, 11, 0.1);
-            border: 1px solid rgba(245, 158, 11, 0.35);
-            color: #fbbf24;
-            padding: 11px 14px;
-            border-radius: 10px;
-            font-size: 0.8rem;
-            line-height: 1.45;
-            display: none;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .net-banner svg {
-            flex-shrink: 0;
         }
 
         .qr-panel {
@@ -125,7 +103,7 @@
         .qr-desc {
             font-size: 0.8rem;
             color: var(--muted);
-            max-width: 360px;
+            max-width: 340px;
             line-height: 1.5;
         }
 
@@ -338,53 +316,51 @@
 <body>
 
 <div class="topbar">
-    <div class="brand">LocalDrop</div>
+    <div class="brand">Kirim File</div>
     <div class="status-pill">
         <div class="dot" id="status-dot"></div>
-        <span id="status-text">Initializing</span>
+        <span id="status-text">Menyiapkan</span>
     </div>
 </div>
 
 <div class="main">
-    <div class="net-banner" id="net-banner">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
-        <span id="net-banner-text">This Wi-Fi network blocks direct device-to-device traffic (Client Isolation). Try switching to another Wi-Fi network.</span>
-    </div>
-
     <div class="qr-panel" id="qr-panel">
-        <div class="qr-title" id="qr-title">Scan QR code to connect</div>
+        <div class="qr-title" id="qr-title">Pindai QR untuk menyambungkan</div>
         <div class="qr-box" id="qr-box">
             <div id="qrcode"></div>
         </div>
         <div class="qr-desc" id="qr-desc">
-            Connect both devices to the same Wi-Fi network, then scan the QR code.
+            Pastikan kedua perangkat terhubung ke jaringan Wi-Fi yang sama.
         </div>
     </div>
 
     <div class="fm-workspace" id="fm-workspace">
         <div class="fm-toolbar">
-            <div class="fm-path">Files</div>
+            <div class="fm-path">Daftar File</div>
             <div class="toolbar-actions">
+                <!-- Tombol Folder hanya tampil di browser Desktop yang mendukung webkitdirectory -->
                 <label for="folder-picker" class="btn-secondary" id="folder-btn" style="display:none;">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
-                    <span>Select Folder</span>
+                    <span>Pilih Folder</span>
                 </label>
                 <label for="file-picker" class="btn-upload">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-                    <span>Select Files</span>
+                    <span>Pilih File</span>
                 </label>
             </div>
-            <input type="file" id="file-picker" class="sr-only" multiple accept="*/*,application/octet-stream,application/zip,application/vnd.android.package-archive">
+            <!-- Input multi-file universal (termasuk arsip ZIP/RAR/7Z untuk folder dari Android) -->
+            <input type="file" id="file-picker" class="sr-only" multiple>
+            <!-- Input folder untuk Desktop -->
             <input type="file" id="folder-picker" class="sr-only" webkitdirectory directory multiple>
         </div>
 
         <div class="fm-dropzone" id="dropzone" onclick="document.getElementById('file-picker').click()">
-            <span id="dropzone-text">Select files or a compressed folder archive (.zip)</span>
+            <span id="dropzone-text">Pilih beberapa file sekaligus atau arsip folder (.zip)</span>
         </div>
 
         <div class="transfer-bar" id="transfer-bar">
             <div class="transfer-info">
-                <span id="transfer-name">Sending...</span>
+                <span id="transfer-name">Mengirim...</span>
                 <span id="transfer-stats">0 MB/s • 0%</span>
             </div>
             <div class="progress-track">
@@ -393,14 +369,14 @@
         </div>
 
         <div class="fm-header-row">
-            <div>Name</div>
-            <div>Size</div>
-            <div style="text-align:right;">Status</div>
+            <div>Nama</div>
+            <div>Ukuran</div>
+            <div style="text-align:right;">Keterangan</div>
         </div>
 
         <div class="fm-list" id="fm-list">
             <div class="fm-empty" id="fm-empty">
-                No files yet
+                Belum ada file
             </div>
         </div>
     </div>
@@ -411,27 +387,19 @@
     const statusText = document.getElementById('status-text');
     const qrPanel = document.getElementById('qr-panel');
     const fmWorkspace = document.getElementById('fm-workspace');
-    const netBanner = document.getElementById('net-banner');
-    const netBannerText = document.getElementById('net-banner-text');
 
-    function showNetworkWarning(msg) {
-        netBannerText.textContent = msg;
-        netBanner.style.display = 'flex';
-    }
-
-    function hideNetworkWarning() {
-        netBanner.style.display = 'none';
-    }
-
+    // Deteksi dukungan folder picker (Android/iOS tidak mendukung webkitdirectory)
     const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     const folderInput = document.getElementById('folder-picker');
     if (!isMobile && 'webkitdirectory' in folderInput) {
         document.getElementById('folder-btn').style.display = 'inline-flex';
-        document.getElementById('dropzone-text').textContent = 'Select files, select a folder, or drag and drop here';
+        document.getElementById('dropzone-text').textContent = 'Pilih file, pilih folder, atau seret ke sini';
     }
 
     // ============================================================
-    // FAST BINARY CODEC (ENCODE & DECODE)
+    // CUSTOM BINARY CODEC (SPEED OPTIMIZER: ENCODE & DECODE)
+    // Struktur Paket: [1 Byte Flag] + [Payload Biner]
+    // Flag 0x00 = Raw Binary | Flag 0x01 = Deflate-Raw Compressed
     // ============================================================
     async function encodeChunk(arrayBuffer, useCompression) {
         const rawView = new Uint8Array(arrayBuffer);
@@ -485,36 +453,24 @@
         return new Uint8Array(decompressedBuffer);
     }
 
-    const PRECOMPRESSED_EXT = new Set([
-        'apk', 'zip', 'rar', '7z', 'gz', 'tar', 'xz',
-        'mp4', 'mkv', 'avi', 'mov', 'webm',
-        'mp3', 'aac', 'ogg', 'flac', 'm4a',
-        'jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf'
-    ]);
-
     async function shouldCompressFile(file) {
-        if (typeof CompressionStream === 'undefined' || file.size < 32768) return false;
-        const ext = file.name.split('.').pop().toLowerCase();
-        if (PRECOMPRESSED_EXT.has(ext)) return false;
-
+        if (typeof CompressionStream === 'undefined' || file.size < 16384) return false;
         const sampleSlice = await file.slice(0, 65536).arrayBuffer();
         const encoded = await encodeChunk(sampleSlice, true);
         return encoded.byteLength < (sampleSlice.byteLength * 0.85);
     }
 
     // ============================================================
-    // DIRECT LOCAL WI-FI P2P CONNECTION (QR AUTO-CONNECT)
+    // KONEKSI PEER-TO-PEER LOKAL (QR AUTO-CONNECT)
     // ============================================================
     const urlParams = new URLSearchParams(window.location.search);
     const targetPeerId = urlParams.get('connect');
     let activeConn = null;
-    let connectWatchdog = null;
 
     const peer = new Peer({
         config: {
             iceServers: [
-                { urls: 'stun:stun.l.google.com:19302' },
-                { urls: 'stun:stun1.l.google.com:19302' }
+                { urls: 'stun:stun.l.google.com:19302' }
             ]
         }
     });
@@ -522,23 +478,15 @@
     peer.on('open', (myId) => {
         if (targetPeerId) {
             statusDot.className = 'dot ready';
-            statusText.textContent = 'Connecting';
-            document.getElementById('qr-title').textContent = 'Connecting over Wi-Fi...';
+            statusText.textContent = 'Menyambungkan';
+            document.getElementById('qr-title').textContent = 'Menyambungkan perangkat...';
             document.getElementById('qr-box').style.display = 'none';
 
-            connectWatchdog = setTimeout(() => {
-                if (!activeConn || !activeConn.open) {
-                    statusDot.className = 'dot';
-                    statusText.textContent = 'Connection blocked';
-                    showNetworkWarning('This Wi-Fi network blocks direct device-to-device traffic (Client Isolation). Try switching to another Wi-Fi network.');
-                }
-            }, 8000);
-
-            const conn = peer.connect(targetPeerId, { reliable: true, serialization: 'raw' });
+            const conn = peer.connect(targetPeerId, { reliable: true });
             setupConnection(conn);
         } else {
             statusDot.className = 'dot ready';
-            statusText.textContent = 'Waiting';
+            statusText.textContent = 'Menunggu';
 
             const shareUrl = `${window.location.origin}${window.location.pathname}?connect=${myId}`;
             new QRCode(document.getElementById('qrcode'), {
@@ -558,38 +506,23 @@
 
     peer.on('error', () => {
         statusDot.className = 'dot';
-        statusText.textContent = 'Connection failed';
-        showNetworkWarning('Unable to establish direct Wi-Fi P2P link. Make sure both devices are on the same Wi-Fi without Client Isolation.');
+        statusText.textContent = 'Gagal terhubung';
     });
 
+    // Antrean decode berurutan agar potongan file tidak tertukar urutannya
     let incomingMeta = null;
     let receivedBuffers = [];
     let receivedBytes = 0;
     let receiveStart = 0;
-    let lastUiUpdate = 0;
     let ackReceived = false;
     let decodeQueue = Promise.resolve();
 
     function setupConnection(conn) {
         activeConn = conn;
 
-        if (conn.peerConnection) {
-            conn.peerConnection.oniceconnectionstatechange = () => {
-                const state = conn.peerConnection.iceConnectionState;
-                if (state === 'failed' || state === 'disconnected') {
-                    statusDot.className = 'dot';
-                    statusText.textContent = 'Disconnected';
-                    showNetworkWarning('Wi-Fi P2P link dropped or blocked by Wi-Fi Client Isolation. Try reconnecting or switching Wi-Fi networks.');
-                }
-            };
-        }
-
         conn.on('open', () => {
-            if (connectWatchdog) clearTimeout(connectWatchdog);
-            hideNetworkWarning();
-
             statusDot.className = 'dot connected';
-            statusText.textContent = 'Connected';
+            statusText.textContent = 'Terhubung';
             qrPanel.style.display = 'none';
             fmWorkspace.style.display = 'flex';
 
@@ -599,22 +532,18 @@
         });
 
         conn.on('data', (data) => {
-            if (typeof data === 'string') {
-                try {
-                    const msg = JSON.parse(data);
-                    if (msg.type === 'meta') {
-                        decodeQueue = decodeQueue.then(() => {
-                            incomingMeta = msg;
-                            receivedBuffers = [];
-                            receivedBytes = 0;
-                            receiveStart = performance.now();
-                            lastUiUpdate = 0;
-                            showProgress(`Receiving ${msg.displayName}`, 0, 0);
-                        });
-                    } else if (msg.type === 'done-ack') {
-                        ackReceived = true;
-                    }
-                } catch (e) {}
+            if (data && typeof data === 'object' && !(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) {
+                if (data.type === 'meta') {
+                    decodeQueue = decodeQueue.then(() => {
+                        incomingMeta = data;
+                        receivedBuffers = [];
+                        receivedBytes = 0;
+                        receiveStart = performance.now();
+                        showProgress(`Menerima ${data.displayName}`, 0, 0);
+                    });
+                } else if (data.type === 'done-ack') {
+                    ackReceived = true;
+                }
                 return;
             }
 
@@ -624,14 +553,11 @@
                 receivedBuffers.push(chunk);
                 receivedBytes += chunk.byteLength;
 
-                const now = performance.now();
-                if (now - lastUiUpdate > 100 || receivedBytes >= incomingMeta.size) {
-                    lastUiUpdate = now;
-                    const elapsed = (now - receiveStart) / 1000;
-                    const mbps = elapsed > 0 ? (receivedBytes / (1024 * 1024)) / elapsed : 0;
-                    const pct = Math.min(100, Math.round((receivedBytes / incomingMeta.size) * 100));
-                    showProgress(`Receiving ${incomingMeta.displayName}`, pct, mbps);
-                }
+                const elapsed = (performance.now() - receiveStart) / 1000;
+                const mbps = elapsed > 0 ? (receivedBytes / (1024 * 1024)) / elapsed : 0;
+                const pct = Math.min(100, Math.round((receivedBytes / incomingMeta.size) * 100));
+
+                showProgress(`Menerima ${incomingMeta.displayName}`, pct, mbps);
 
                 if (receivedBytes >= incomingMeta.size) {
                     const blob = new Blob(receivedBuffers, { type: incomingMeta.fileType });
@@ -639,7 +565,7 @@
                     addFileRow(incomingMeta.displayName, incomingMeta.downloadName, incomingMeta.size, url, true, 0);
                     hideProgress();
 
-                    conn.send(JSON.stringify({ type: 'done-ack' }));
+                    conn.send({ type: 'done-ack' });
 
                     incomingMeta = null;
                     receivedBuffers = [];
@@ -649,37 +575,21 @@
 
         conn.on('close', () => {
             statusDot.className = 'dot';
-            statusText.textContent = 'Disconnected';
+            statusText.textContent = 'Terputus';
         });
     }
 
     // ============================================================
-    // HIGH-THROUGHPUT STREAMING (256KB CHUNK)
+    // PENGIRIMAN FILE & FOLDER DENGAN ENCODER OTOMATIS
     // ============================================================
-    function waitForBufferDrain(dc, lowWaterMark) {
-        return new Promise((resolve) => {
-            if (!dc || dc.bufferedAmount <= lowWaterMark) {
-                resolve();
-                return;
-            }
-            dc.bufferedAmountLowThreshold = lowWaterMark;
-            const onLow = () => {
-                dc.removeEventListener('bufferedamountlow', onLow);
-                resolve();
-            };
-            dc.addEventListener('bufferedamountlow', onLow);
-        });
-    }
-
     async function sendFileList(fileArray) {
         if (!activeConn || !activeConn.open || fileArray.length === 0) return;
 
-        const CHUNK_SIZE = 256 * 1024;
-        const HIGH_WATER = 4 * 1024 * 1024;
-        const LOW_WATER = 1 * 1024 * 1024;
+        const CHUNK_SIZE = 64 * 1024;
         const dc = activeConn.dataChannel;
 
         for (const file of fileArray) {
+            // Abaikan file sistem tersembunyi (seperti .DS_Store / Thumbs.db)
             if (file.name === '.DS_Store' || file.name === 'Thumbs.db') continue;
 
             const relPath = file.webkitRelativePath || file.customPath || file.name;
@@ -688,45 +598,40 @@
             ackReceived = false;
             const useCompression = await shouldCompressFile(file);
 
-            activeConn.send(JSON.stringify({
+            activeConn.send({
                 type: 'meta',
                 displayName: relPath,
                 downloadName: downloadName,
                 size: file.size,
                 fileType: file.type || 'application/octet-stream'
-            }));
+            });
 
             const startTime = performance.now();
-            let lastSendUi = 0;
             let offset = 0;
             let totalWireBytes = 0;
-            showProgress(`Sending ${relPath}`, 0, 0);
+            showProgress(`Mengirim ${relPath}`, 0, 0);
 
             while (offset < file.size) {
-                if (dc && dc.bufferedAmount > HIGH_WATER) {
-                    await waitForBufferDrain(dc, LOW_WATER);
-                }
-
                 const slice = file.slice(offset, offset + CHUNK_SIZE);
                 const rawBuffer = await slice.arrayBuffer();
                 const encodedPacket = await encodeChunk(rawBuffer, useCompression);
+
+                while (dc && dc.bufferedAmount > 1024 * 1024) {
+                    await new Promise(r => setTimeout(r, 5));
+                }
 
                 activeConn.send(encodedPacket);
                 offset += rawBuffer.byteLength;
                 totalWireBytes += encodedPacket.byteLength;
 
-                const now = performance.now();
-                if (now - lastSendUi > 100 || offset >= file.size) {
-                    lastSendUi = now;
-                    const elapsed = (now - startTime) / 1000;
-                    const mbps = elapsed > 0 ? (offset / (1024 * 1024)) / elapsed : 0;
-                    const pct = Math.min(99, Math.round((offset / file.size) * 100));
-                    showProgress(`Sending ${relPath}`, pct, mbps);
-                }
+                const elapsed = (performance.now() - startTime) / 1000;
+                const mbps = elapsed > 0 ? (offset / (1024 * 1024)) / elapsed : 0;
+                const pct = Math.min(99, Math.round((offset / file.size) * 100));
+                showProgress(`Mengirim ${relPath}`, pct, mbps);
             }
 
             let wait = 0;
-            while (!ackReceived && wait < 120) {
+            while (!ackReceived && wait < 100) {
                 await new Promise(r => setTimeout(r, 50));
                 wait++;
             }
@@ -737,12 +642,13 @@
                 ? Math.max(0, Math.round((1 - (totalWireBytes / file.size)) * 100))
                 : 0;
 
-            showProgress(`Completed ${relPath}`, 100, avgMbps);
+            showProgress(`Selesai ${relPath}`, 100, avgMbps);
             addFileRow(relPath, downloadName, file.size, null, false, savedPct);
             hideProgress();
         }
     }
 
+    // Ekstrak seluruh isi folder secara rekursif saat Drag & Drop di Desktop
     async function extractDroppedItems(dataTransferItems) {
         const files = [];
         async function traverseEntry(entry, pathPrefix = '') {
@@ -815,7 +721,7 @@
                 </div>
                 <div class="fm-size">${formatSize(size)}</div>
                 <div class="fm-action">
-                    <a href="${url}" download="${downloadName}" class="btn-save">Save</a>
+                    <a href="${url}" download="${downloadName}" class="btn-save">Simpan</a>
                 </div>
             `;
             const a = document.createElement('a');
@@ -823,7 +729,7 @@
             a.download = downloadName;
             a.click();
         } else {
-            const statusLabel = savedPct >= 15 ? `Sent • Saved ${savedPct}%` : 'Sent';
+            const statusLabel = savedPct >= 15 ? `Terkirim • Hemat ${savedPct}%` : 'Terkirim';
             row.innerHTML = `
                 <div class="fm-name-col">
                     <span class="fm-icon">${FILE_ICON_SVG}</span>
