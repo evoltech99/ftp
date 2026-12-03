@@ -15,6 +15,7 @@
             --muted: #94a3b8;
             --border: #334155;
             --success: #10b981;
+            --warning: #f59e0b;
         }
 
         * {
@@ -123,6 +124,15 @@
             letter-spacing: 1px;
         }
 
+        .options-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 10px;
+            font-size: 0.8rem;
+            color: var(--muted);
+        }
+
         .status {
             display: flex;
             align-items: center;
@@ -212,7 +222,7 @@
             font-family: monospace;
             font-size: 0.72rem;
             color: #64748b;
-            max-height: 90px;
+            max-height: 110px;
             overflow-y: auto;
         }
     </style>
@@ -236,14 +246,18 @@
     </div>
 
     <div class="box">
-        <span class="label">Hubungkan ke Perangkat Tujuan:</span>
+        <span class="label">Hubungkan (Cukup 1 perangkat saja yang klik Hubungkan):</span>
         <div class="connect-row">
             <input type="text" id="peer-id-input" placeholder="4 Digit ID" maxlength="6">
             <button id="connect-btn" onclick="connectToPeer()">Hubungkan</button>
         </div>
+        <label class="options-row">
+            <input type="checkbox" id="force-relay" onchange="initPeer()">
+            <span>Mode Tembus Hotspot (Paksa jalur Relay jika mentok checking)</span>
+        </label>
     </div>
 
-    <div class="box" id="transfer-box" style="opacity: 0.5; pointer-events: none;">
+    <div class="box" id="transfer-box" style="opacity: 0.4; pointer-events: none;">
         <span class="label">Kirim File:</span>
         <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
             <p>Klik untuk pilih file atau seret file ke sini</p>
@@ -285,33 +299,7 @@
 
     const myShortId = generateShortId();
     const peerPrefix = 'pajruldrop2026-';
-
-    // Menggunakan STUN + TURN Server agar bisa menembus Hotspot HP / Symmetric NAT
-    const peer = new Peer(peerPrefix + myShortId, {
-        debug: 1,
-        config: {
-            iceServers: [
-                { urls: 'stun:stun.l.google.com:19302' },
-                { urls: 'stun:stun1.l.google.com:19302' },
-                {
-                    urls: 'turn:openrelay.metered.ca:80',
-                    username: 'openrelayproject',
-                    credential: 'openrelayproject'
-                },
-                {
-                    urls: 'turn:openrelay.metered.ca:443',
-                    username: 'openrelayproject',
-                    credential: 'openrelayproject'
-                },
-                {
-                    urls: 'turn:openrelay.metered.ca:443?transport=tcp',
-                    username: 'openrelayproject',
-                    credential: 'openrelayproject'
-                }
-            ]
-        }
-    });
-
+    let peer = null;
     let conn = null;
     const CHUNK_SIZE = 32 * 1024;
 
@@ -320,60 +308,105 @@
     const myIdEl = document.getElementById('my-id');
     const transferBox = document.getElementById('transfer-box');
 
-    peer.on('open', (id) => {
-        myIdEl.textContent = myShortId;
-        statusDot.className = 'dot online';
-        statusText.textContent = 'Siap. Masukkan ID lawan lalu klik Hubungkan.';
-        log('Terdaftar di signaling server dengan ID: ' + myShortId);
-    });
-
-    peer.on('disconnected', () => {
-        log('Terputus dari signaling server, mencoba menyambung ulang...');
-        peer.reconnect();
-    });
-
-    peer.on('error', (err) => {
-        log('ERROR: ' + err.type + ' - ' + err.message);
-        if (err.type === 'peer-unavailable') {
-            statusText.textContent = 'ID tidak ditemukan. Pastikan web terbuka di kedua layar.';
-        } else {
-            statusText.textContent = 'Error: ' + err.type;
+    function initPeer() {
+        if (peer) {
+            peer.destroy();
         }
-    });
 
-    peer.on('connection', (incomingConn) => {
-        log('Permintaan koneksi masuk dari: ' + incomingConn.peer.replace(peerPrefix, ''));
-        if (conn && conn.open) {
-            incomingConn.close();
-            return;
-        }
-        conn = incomingConn;
-        setupConnection();
-    });
+        const forceRelay = document.getElementById('force-relay').checked;
+        log('Inisialisasi Peer (' + (forceRelay ? 'Mode Relay' : 'Mode Normal') + ')...');
+
+        peer = new Peer(peerPrefix + myShortId, {
+            debug: 1,
+            config: {
+                iceTransportPolicy: forceRelay ? 'relay' : 'all',
+                iceCandidatePoolSize: 10,
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    { urls: 'stun:stun1.l.google.com:19302' },
+                    { urls: 'stun:stun.cloudflare.com:3478' },
+                    {
+                        urls: 'turn:openrelay.metered.ca:80',
+                        username: 'openrelayproject',
+                        credential: 'openrelayproject'
+                    },
+                    {
+                        urls: 'turn:openrelay.metered.ca:443',
+                        username: 'openrelayproject',
+                        credential: 'openrelayproject'
+                    },
+                    {
+                        urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+                        username: 'openrelayproject',
+                        credential: 'openrelayproject'
+                    },
+                    {
+                        urls: 'turn:relay1.expressturn.com:3478',
+                        username: 'ef7932512018508172',
+                        credential: '9542421265031214'
+                    }
+                ]
+            }
+        });
+
+        peer.on('open', () => {
+            myIdEl.textContent = myShortId;
+            statusDot.className = 'dot online';
+            statusText.textContent = 'Siap. Masukkan ID lawan di salah satu perangkat.';
+            log('Terdaftar dengan ID: ' + myShortId);
+        });
+
+        peer.on('disconnected', () => {
+            log('Terputus dari signaling, menyambung ulang...');
+            peer.reconnect();
+        });
+
+        peer.on('error', (err) => {
+            log('ERROR: ' + err.type);
+            if (err.type === 'peer-unavailable') {
+                statusText.textContent = 'ID tidak ditemukan. Cek kembali ID lawan.';
+            } else {
+                statusText.textContent = 'Error: ' + err.type;
+            }
+        });
+
+        peer.on('connection', (incomingConn) => {
+            log('Koneksi masuk dari: ' + incomingConn.peer.replace(peerPrefix, ''));
+            if (conn && conn.open) {
+                incomingConn.close();
+                return;
+            }
+            conn = incomingConn;
+            setupConnection();
+        });
+    }
 
     function connectToPeer() {
         const targetId = document.getElementById('peer-id-input').value.trim().toUpperCase();
         if (!targetId) return alert('Masukkan ID tujuan terlebih dahulu!');
         if (targetId === myShortId) return alert('Tidak bisa terhubung ke ID sendiri!');
 
-        if (conn) conn.close();
+        if (conn) {
+            conn.close();
+            conn = null;
+        }
 
         statusText.textContent = 'Menghubungkan ke ' + targetId + '...';
-        log('Mencoba menghubungi ID: ' + targetId);
+        log('Menghubungi ID: ' + targetId);
 
-        // Gunakan default serialization (binarypack) agar metadata & file biner sama-sama terkirim
         conn = peer.connect(peerPrefix + targetId, { reliable: true });
         setupConnection();
     }
 
     function setupConnection() {
-        // Pantau status ICE WebRTC secara langsung
         if (conn.peerConnection) {
             conn.peerConnection.oniceconnectionstatechange = () => {
                 const state = conn.peerConnection.iceConnectionState;
                 log('Status jalur WebRTC (ICE): ' + state);
-                if (state === 'failed') {
-                    statusText.textContent = 'Jalur diblokir hotspot. Coba hubungkan dari HP ke Laptop.';
+                if (state === 'failed' || state === 'disconnected') {
+                    statusText.textContent = 'Jalur terblokir. Centang "Mode Tembus Hotspot" di kedua perangkat lalu coba lagi.';
+                    transferBox.style.opacity = '0.4';
+                    transferBox.style.pointerEvents = 'none';
                 }
             };
         }
@@ -390,7 +423,7 @@
         conn.on('close', () => {
             statusDot.className = 'dot online';
             statusText.textContent = 'Koneksi terputus.';
-            transferBox.style.opacity = '0.5';
+            transferBox.style.opacity = '0.4';
             transferBox.style.pointerEvents = 'none';
             log('Koneksi ditutup.');
             conn = null;
@@ -545,6 +578,9 @@
             sendFiles(e.dataTransfer.files);
         }
     });
+
+    // Jalankan pertama kali
+    initPeer();
 </script>
 
 </body>
