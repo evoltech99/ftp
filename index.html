@@ -2,8 +2,8 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kirim File</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Kamera Stream Overlay</title>
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
@@ -27,35 +27,56 @@
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         }
 
-        body {
-            background-color: var(--bg);
+        html, body {
+            width: 100%;
+            height: 100%;
+            background: var(--bg);
             color: var(--text);
-            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        /* Mode Transparan saat streaming aktif di OBS / PC */
+        body.obs-live {
+            background: transparent !important;
+        }
+
+        /* ============================================================
+           RECEIVER VIEW (PC / OBS OVERLAY)
+           ============================================================ */
+        #receiver-view {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+
+        .qr-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 32px 24px;
+            text-align: center;
             display: flex;
             flex-direction: column;
-        }
-
-        .topbar {
-            background: var(--surface);
-            border-bottom: 1px solid var(--border);
-            padding: 14px 20px;
-            display: flex;
-            justify-content: space-between;
             align-items: center;
+            gap: 16px;
+            max-width: 340px;
+            width: 90%;
+            z-index: 10;
         }
 
-        .brand {
-            font-weight: 600;
-            font-size: 0.95rem;
-            letter-spacing: -0.01em;
-        }
-
-        .status-pill {
-            display: flex;
+        .status-badge {
+            display: inline-flex;
             align-items: center;
             gap: 8px;
             font-size: 0.78rem;
             color: var(--muted);
+            background: var(--bg);
+            border: 1px solid var(--border);
+            padding: 5px 12px;
+            border-radius: 99px;
         }
 
         .dot {
@@ -64,435 +85,292 @@
             border-radius: 50%;
             background: var(--danger);
         }
-
         .dot.ready { background: #eab308; }
-        .dot.connected { background: var(--success); }
-
-        .main {
-            flex: 1;
-            max-width: 700px;
-            width: 100%;
-            margin: 0 auto;
-            padding: 24px 16px;
-        }
-
-        .qr-panel {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            padding: 36px 20px;
-            text-align: center;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 16px;
-        }
+        .dot.live { background: var(--success); }
 
         .qr-box {
             background: #ffffff;
             padding: 12px;
-            border-radius: 8px;
+            border-radius: 10px;
             display: inline-block;
         }
 
         .qr-title {
             font-size: 0.95rem;
-            font-weight: 500;
+            font-weight: 600;
         }
 
         .qr-desc {
-            font-size: 0.8rem;
+            font-size: 0.78rem;
             color: var(--muted);
-            max-width: 300px;
             line-height: 1.5;
         }
 
-        .fm-workspace {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            overflow: hidden;
+        #remote-video {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            object-fit: cover;
             display: none;
-            flex-direction: column;
+            background: #000;
         }
 
-        .fm-toolbar {
-            padding: 12px 16px;
-            border-bottom: 1px solid var(--border);
+        #remote-video.mirrored {
+            transform: scaleX(-1);
+        }
+
+        /* Tombol unmute muncul hanya jika browser memblokir autoplay audio */
+        .unmute-btn {
+            position: fixed;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(9, 9, 11, 0.85);
+            color: var(--text);
+            border: 1px solid var(--border);
+            padding: 10px 18px;
+            border-radius: 99px;
+            font-size: 0.82rem;
+            cursor: pointer;
+            display: none;
+            z-index: 20;
+            backdrop-filter: blur(8px);
+        }
+
+        /* ============================================================
+           SENDER VIEW (HP ANDROID)
+           ============================================================ */
+        #sender-view {
+            width: 100%;
+            height: 100%;
+            display: none;
+            flex-direction: column;
+            background: #000;
+            position: relative;
+        }
+
+        #local-video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        #local-video.mirrored {
+            transform: scaleX(-1);
+        }
+
+        .sender-topbar {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 16px;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            gap: 10px;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.75), transparent);
+            z-index: 10;
+        }
+
+        .sender-controls {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 20px 16px 28px;
+            background: linear-gradient(to top, rgba(0,0,0,0.88), transparent);
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            z-index: 10;
+        }
+
+        .settings-row {
+            display: flex;
+            justify-content: center;
+            gap: 8px;
             flex-wrap: wrap;
         }
 
-        .fm-path {
-            font-size: 0.82rem;
-            font-weight: 500;
-            color: var(--muted);
-        }
-
-        .toolbar-actions {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .btn-upload {
-            background: var(--primary);
-            color: var(--primary-text);
-            padding: 7px 14px;
-            border-radius: 6px;
-            font-size: 0.82rem;
-            font-weight: 500;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            border: none;
-            transition: opacity 0.15s;
-        }
-
-        .btn-secondary {
-            background: transparent;
+        .select-pill {
+            background: rgba(18, 18, 21, 0.85);
             color: var(--text);
             border: 1px solid var(--border);
             padding: 7px 12px;
-            border-radius: 6px;
-            font-size: 0.82rem;
-            font-weight: 500;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            transition: background 0.15s;
-        }
-
-        .btn-upload:hover { opacity: 0.9; }
-        .btn-secondary:hover { background: var(--surface-hover); }
-
-        .sr-only {
-            position: absolute;
-            width: 1px;
-            height: 1px;
-            overflow: hidden;
-            clip: rect(0, 0, 0, 0);
-        }
-
-        .fm-dropzone {
-            padding: 24px 16px;
-            text-align: center;
-            border-bottom: 1px solid var(--border);
-            color: var(--muted);
-            font-size: 0.82rem;
-            cursor: pointer;
-            transition: background 0.15s, color 0.15s;
-        }
-
-        .fm-dropzone:hover, .fm-dropzone.dragover {
-            background: var(--surface-hover);
-            color: var(--text);
-        }
-
-        .transfer-bar {
-            padding: 12px 16px;
-            background: var(--surface-hover);
-            border-bottom: 1px solid var(--border);
-            display: none;
-        }
-
-        .transfer-info {
-            display: flex;
-            justify-content: space-between;
+            border-radius: 8px;
             font-size: 0.78rem;
-            margin-bottom: 6px;
-            color: var(--muted);
-            gap: 12px;
+            outline: none;
+            backdrop-filter: blur(6px);
         }
 
-        .transfer-info span:first-child {
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+        .actions-row {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .ctrl-btn {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            border: 1px solid var(--border);
+            background: rgba(18, 18, 21, 0.85);
             color: var(--text);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            backdrop-filter: blur(6px);
+            transition: background 0.15s, border-color 0.15s;
         }
 
-        .progress-track {
-            width: 100%;
+        .ctrl-btn.off {
+            background: rgba(239, 68, 68, 0.25);
+            border-color: var(--danger);
+            color: var(--danger);
+        }
+
+        .ctrl-btn.active-accent {
+            background: var(--primary);
+            color: var(--primary-text);
+            border-color: var(--primary);
+        }
+
+        /* Mic Audio Meter Bar */
+        .mic-meter-wrap {
+            width: 140px;
             height: 4px;
-            background: var(--border);
+            background: rgba(255,255,255,0.18);
             border-radius: 99px;
             overflow: hidden;
+            margin: 0 auto;
         }
 
-        .progress-fill {
+        .mic-meter-fill {
             height: 100%;
             width: 0%;
-            background: var(--primary);
-            transition: width 0.08s linear;
-        }
-
-        .fm-header-row {
-            display: grid;
-            grid-template-columns: 1fr 80px 130px;
-            padding: 10px 16px;
-            font-size: 0.75rem;
-            color: var(--muted);
-            border-bottom: 1px solid var(--border);
-        }
-
-        .fm-list {
-            display: flex;
-            flex-direction: column;
-            min-height: 220px;
-            max-height: 440px;
-            overflow-y: auto;
-        }
-
-        .fm-empty {
-            padding: 64px 16px;
-            text-align: center;
-            color: var(--muted);
-            font-size: 0.82rem;
-        }
-
-        .fm-row {
-            display: grid;
-            grid-template-columns: 1fr 80px 130px;
-            align-items: center;
-            padding: 11px 16px;
-            border-bottom: 1px solid var(--border);
-            font-size: 0.84rem;
-            gap: 8px;
-        }
-
-        .fm-row:last-child { border-bottom: none; }
-        .fm-row:hover { background: var(--surface-hover); }
-
-        .fm-name-col {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            overflow: hidden;
-        }
-
-        .fm-icon {
-            color: var(--muted);
-            display: flex;
-            align-items: center;
-            flex-shrink: 0;
-        }
-
-        .fm-filename {
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .fm-size {
-            color: var(--muted);
-            font-size: 0.8rem;
-        }
-
-        .fm-action {
-            text-align: right;
-        }
-
-        .btn-save {
-            color: var(--text);
-            border: 1px solid var(--border);
-            background: var(--bg);
-            padding: 4px 10px;
-            border-radius: 5px;
-            font-size: 0.76rem;
-            text-decoration: none;
-            display: inline-block;
-            transition: background 0.15s;
-        }
-
-        .btn-save:hover { background: var(--surface-hover); }
-
-        .tag-sent {
-            color: var(--muted);
-            font-size: 0.76rem;
-        }
-
-        @media (max-width: 480px) {
-            .fm-header-row, .fm-row {
-                grid-template-columns: 1fr 68px 105px;
-                padding: 10px 12px;
-            }
+            background: var(--success);
+            transition: width 0.06s linear;
         }
     </style>
 </head>
 <body>
 
-<div class="topbar">
-    <div class="brand">Kirim File</div>
-    <div class="status-pill">
-        <div class="dot" id="status-dot"></div>
-        <span id="status-text">Menyiapkan</span>
-    </div>
-</div>
-
-<div class="main">
-    <div class="qr-panel" id="qr-panel">
-        <div class="qr-title" id="qr-title">Pindai QR untuk menyambungkan</div>
-        <div class="qr-box" id="qr-box">
-            <div id="qrcode"></div>
-        </div>
-        <div class="qr-desc" id="qr-desc">
-            Pastikan kedua perangkat berada di jaringan Wi-Fi yang sama.
-        </div>
-    </div>
-
-    <div class="fm-workspace" id="fm-workspace">
-        <div class="fm-toolbar">
-            <div class="fm-path">Daftar File</div>
-            <div class="toolbar-actions">
-                <label for="folder-picker" class="btn-secondary" id="folder-btn" style="display:none;">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
-                    <span>Folder</span>
-                </label>
-                <label for="file-picker" class="btn-upload">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-                    <span>Pilih File</span>
-                </label>
+    <!-- ============================================================
+         TAMPILAN PC / OBS (PENERIMA STREAM)
+         ============================================================ -->
+    <div id="receiver-view">
+        <div class="qr-card" id="qr-card">
+            <div class="status-badge">
+                <span class="dot" id="rx-dot"></span>
+                <span id="rx-status">Menyiapkan</span>
             </div>
-            <input type="file" id="file-picker" class="sr-only" multiple>
-            <input type="file" id="folder-picker" class="sr-only" webkitdirectory directory multiple>
-        </div>
-
-        <div class="fm-dropzone" id="dropzone" onclick="document.getElementById('file-picker').click()">
-            <span id="dropzone-text">Ketuk di sini untuk memilih file</span>
-        </div>
-
-        <div class="transfer-bar" id="transfer-bar">
-            <div class="transfer-info">
-                <span id="transfer-name">Mengirim...</span>
-                <span id="transfer-stats">0.0 MB/s • 0%</span>
+            <div class="qr-title">Pindai QR dengan Kamera HP</div>
+            <div class="qr-box">
+                <div id="qrcode"></div>
             </div>
-            <div class="progress-track">
-                <div class="progress-fill" id="progress-fill"></div>
+            <div class="qr-desc">
+                Kamera dan mikrofon HP akan langsung tampil sebagai overlay di layar ini.
             </div>
         </div>
 
-        <div class="fm-header-row">
-            <div>Nama</div>
-            <div>Ukuran</div>
-            <div style="text-align:right;">Status</div>
+        <video id="remote-video" autoplay playsinline></video>
+        <button class="unmute-btn" id="unmute-btn">Ketuk untuk mengaktifkan suara</button>
+    </div>
+
+    <!-- ============================================================
+         TAMPILAN ANDROID (PENGIRIM KAMERA & MIC)
+         ============================================================ -->
+    <div id="sender-view">
+        <div class="sender-topbar">
+            <div class="status-badge">
+                <span class="dot" id="tx-dot"></span>
+                <span id="tx-status">Menyambungkan...</span>
+            </div>
+            <div class="status-badge" id="res-info">--</div>
         </div>
 
-        <div class="fm-list" id="fm-list">
-            <div class="fm-empty" id="fm-empty">Belum ada file</div>
+        <video id="local-video" autoplay playsinline muted></video>
+
+        <div class="sender-controls">
+            <div class="mic-meter-wrap">
+                <div class="mic-meter-fill" id="mic-meter"></div>
+            </div>
+
+            <div class="settings-row">
+                <select id="camera-select" class="select-pill" title="Pilih Kamera">
+                    <option value="environment">Kamera Belakang</option>
+                    <option value="user">Kamera Depan</option>
+                </select>
+                <select id="res-select" class="select-pill" title="Resolusi">
+                    <option value="720">720p HD</option>
+                    <option value="1080" selected>1080p FHD</option>
+                    <option value="480">480p SD</option>
+                </select>
+                <select id="fps-select" class="select-pill" title="FPS">
+                    <option value="30" selected>30 FPS</option>
+                    <option value="60">60 FPS</option>
+                </select>
+            </div>
+
+            <div class="actions-row">
+                <!-- Toggle Mic -->
+                <button class="ctrl-btn" id="btn-mic" title="Mikrofon">
+                    <svg id="icon-mic-on" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
+                    <svg id="icon-mic-off" style="display:none" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"></line><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"></path><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
+                </button>
+
+                <!-- Toggle Kamera -->
+                <button class="ctrl-btn" id="btn-cam" title="Kamera">
+                    <svg id="icon-cam-on" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"></path><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>
+                    <svg id="icon-cam-off" style="display:none" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+                </button>
+
+                <!-- Switch Kamera Depan/Belakang -->
+                <button class="ctrl-btn" id="btn-flip" title="Balik Kamera">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11A8.1 8.1 0 0 0 4.5 9M4 5v4h4"></path><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"></path></svg>
+                </button>
+
+                <!-- Mirror Horizontal -->
+                <button class="ctrl-btn" id="btn-mirror" title="Mirror Gambar">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 3 12 9 6"></polyline><polyline points="15 6 21 12 15 18"></polyline><line x1="12" y1="3" x2="12" y2="21"></line></svg>
+                </button>
+            </div>
         </div>
     </div>
-</div>
 
 <script>
-    const statusDot = document.getElementById('status-dot');
-    const statusText = document.getElementById('status-text');
-    const qrPanel = document.getElementById('qr-panel');
-    const fmWorkspace = document.getElementById('fm-workspace');
-
-    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    const folderInput = document.getElementById('folder-picker');
-    if (!isMobile && 'webkitdirectory' in folderInput) {
-        document.getElementById('folder-btn').style.display = 'inline-flex';
-        document.getElementById('dropzone-text').textContent = 'Seret file atau folder ke sini, atau klik untuk memilih';
-    }
-
-    // ============================================================
-    // BINARY CODEC (RAW / DEFLATE-RAW)
-    // ============================================================
-    async function encodeChunk(arrayBuffer, useCompression) {
-        const rawView = new Uint8Array(arrayBuffer);
-
-        if (!useCompression || typeof CompressionStream === 'undefined') {
-            const packet = new Uint8Array(1 + rawView.byteLength);
-            packet[0] = 0x00;
-            packet.set(rawView, 1);
-            return packet.buffer;
-        }
-
-        const cs = new CompressionStream('deflate-raw');
-        const writer = cs.writable.getWriter();
-        writer.write(rawView);
-        writer.close();
-
-        const compressedBuffer = await new Response(cs.readable).arrayBuffer();
-        const compView = new Uint8Array(compressedBuffer);
-
-        if (compView.byteLength >= rawView.byteLength) {
-            const packet = new Uint8Array(1 + rawView.byteLength);
-            packet[0] = 0x00;
-            packet.set(rawView, 1);
-            return packet.buffer;
-        }
-
-        const packet = new Uint8Array(1 + compView.byteLength);
-        packet[0] = 0x01;
-        packet.set(compView, 1);
-        return packet.buffer;
-    }
-
-    async function decodeChunk(arrayBuffer) {
-        const view = arrayBuffer instanceof ArrayBuffer
-            ? new Uint8Array(arrayBuffer)
-            : new Uint8Array(arrayBuffer.buffer, arrayBuffer.byteOffset, arrayBuffer.byteLength);
-
-        const flag = view[0];
-        const payload = view.subarray(1);
-
-        if (flag === 0x00) {
-            return payload;
-        }
-
-        const ds = new DecompressionStream('deflate-raw');
-        const writer = ds.writable.getWriter();
-        writer.write(payload);
-        writer.close();
-
-        const decompressedBuffer = await new Response(ds.readable).arrayBuffer();
-        return new Uint8Array(decompressedBuffer);
-    }
-
-    async function shouldCompressFile(file) {
-        if (typeof CompressionStream === 'undefined' || file.size < 16384) return false;
-        const sampleSlice = await file.slice(0, 65536).arrayBuffer();
-        const encoded = await encodeChunk(sampleSlice, true);
-        return encoded.byteLength < (sampleSlice.byteLength * 0.85);
-    }
-
-    // ============================================================
-    // KONEKSI PEER-TO-PEER
-    // ============================================================
     const urlParams = new URLSearchParams(window.location.search);
-    const targetPeerId = urlParams.get('connect');
-    let activeConn = null;
+    const targetPeerId = urlParams.get('stream');
+    const isSender = Boolean(targetPeerId);
 
     const peer = new Peer({
         config: {
             iceServers: [
-                { urls: 'stun:stun.l.google.com:19302' }
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' }
             ]
         }
     });
 
-    peer.on('open', (myId) => {
-        if (targetPeerId) {
-            statusDot.className = 'dot ready';
-            statusText.textContent = 'Menyambungkan';
-            document.getElementById('qr-title').textContent = 'Menyambungkan perangkat...';
-            document.getElementById('qr-box').style.display = 'none';
+    // ============================================================
+    // LOGIKA RECEIVER (PC / OBS BROWSER SOURCE)
+    // ============================================================
+    if (!isSender) {
+        const rxDot = document.getElementById('rx-dot');
+        const rxStatus = document.getElementById('rx-status');
+        const qrCard = document.getElementById('qr-card');
+        const remoteVideo = document.getElementById('remote-video');
+        const unmuteBtn = document.getElementById('unmute-btn');
+        let controlConn = null;
 
-            const conn = peer.connect(targetPeerId, { reliable: true });
-            setupConnection(conn);
-        } else {
-            statusDot.className = 'dot ready';
-            statusText.textContent = 'Menunggu';
+        peer.on('open', (myId) => {
+            rxDot.className = 'dot ready';
+            rxStatus.textContent = 'Menunggu HP';
 
-            const shareUrl = `${window.location.origin}${window.location.pathname}?connect=${myId}`;
+            const shareUrl = `${window.location.origin}${window.location.pathname}?stream=${myId}`;
             new QRCode(document.getElementById('qrcode'), {
                 text: shareUrl,
                 width: 196,
@@ -501,326 +379,270 @@
                 colorLight: '#ffffff',
                 correctLevel: QRCode.CorrectLevel.M
             });
-        }
-    });
-
-    peer.on('connection', (conn) => {
-        setupConnection(conn);
-    });
-
-    peer.on('error', () => {
-        statusDot.className = 'dot';
-        statusText.textContent = 'Gagal terhubung';
-    });
-
-    let incomingMeta = null;
-    let receivedBuffers = [];
-    let receivedBytes = 0;
-    let receiveStart = 0;
-    let ackReceived = false;
-    let decodeQueue = Promise.resolve();
-    let sendQueue = Promise.resolve();
-
-    function finalizeIncomingFile(conn) {
-        if (!incomingMeta) return;
-        const blob = new Blob(receivedBuffers, { type: incomingMeta.fileType });
-        const url = URL.createObjectURL(blob);
-        addFileRow(incomingMeta.displayName, incomingMeta.downloadName, incomingMeta.size, url, true, 0);
-        hideProgress();
-
-        conn.send({ type: 'done-ack' });
-
-        incomingMeta = null;
-        receivedBuffers = [];
-    }
-
-    function setupConnection(conn) {
-        activeConn = conn;
-
-        conn.on('open', () => {
-            statusDot.className = 'dot connected';
-            statusText.textContent = 'Terhubung';
-            qrPanel.style.display = 'none';
-            fmWorkspace.style.display = 'flex';
-
-            if (window.location.search) {
-                window.history.replaceState({}, document.title, window.location.pathname);
-            }
         });
 
-        conn.on('data', (data) => {
-            if (data && typeof data === 'object' && !(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) {
-                if (data.type === 'meta') {
-                    decodeQueue = decodeQueue.then(() => {
-                        incomingMeta = data;
-                        receivedBuffers = [];
-                        receivedBytes = 0;
-                        receiveStart = performance.now();
-                        showProgress(`Menerima ${data.displayName}`, 0, 0);
-
-                        if (data.size === 0) {
-                            finalizeIncomingFile(conn);
-                        }
-                    });
-                } else if (data.type === 'done-ack') {
-                    ackReceived = true;
+        // Data channel untuk sinkronisasi status Mirror & Putus koneksi
+        peer.on('connection', (conn) => {
+            controlConn = conn;
+            conn.on('data', (msg) => {
+                if (msg && msg.type === 'mirror') {
+                    remoteVideo.classList.toggle('mirrored', Boolean(msg.value));
                 }
+            });
+            conn.on('close', resetToQR);
+        });
+
+        // Menerima Video + Audio Stream dari HP
+        peer.on('call', (call) => {
+            call.answer();
+
+            call.on('stream', (remoteStream) => {
+                document.body.classList.add('obs-live');
+                qrCard.style.display = 'none';
+                remoteVideo.style.display = 'block';
+                remoteVideo.srcObject = remoteStream;
+
+                remoteVideo.play().catch(() => {
+                    remoteVideo.muted = true;
+                    remoteVideo.play();
+                    unmuteBtn.style.display = 'block';
+                });
+            });
+
+            call.on('close', resetToQR);
+            call.on('error', resetToQR);
+        });
+
+        unmuteBtn.addEventListener('click', () => {
+            remoteVideo.muted = false;
+            unmuteBtn.style.display = 'none';
+        });
+
+        function resetToQR() {
+            document.body.classList.remove('obs-live');
+            remoteVideo.srcObject = null;
+            remoteVideo.style.display = 'none';
+            unmuteBtn.style.display = 'none';
+            qrCard.style.display = 'flex';
+            rxDot.className = 'dot ready';
+            rxStatus.textContent = 'Menunggu HP';
+        }
+    }
+
+    // ============================================================
+    // LOGIKA SENDER (HP ANDROID)
+    // ============================================================
+    if (isSender) {
+        document.getElementById('receiver-view').style.display = 'none';
+        document.getElementById('sender-view').style.display = 'flex';
+
+        const txDot = document.getElementById('tx-dot');
+        const txStatus = document.getElementById('tx-status');
+        const resInfo = document.getElementById('res-info');
+        const localVideo = document.getElementById('local-video');
+        const cameraSelect = document.getElementById('camera-select');
+        const resSelect = document.getElementById('res-select');
+        const fpsSelect = document.getElementById('fps-select');
+        const btnMic = document.getElementById('btn-mic');
+        const btnCam = document.getElementById('btn-cam');
+        const btnFlip = document.getElementById('btn-flip');
+        const btnMirror = document.getElementById('btn-mirror');
+        const micMeter = document.getElementById('mic-meter');
+
+        let localStream = null;
+        let mediaCall = null;
+        let dataConn = null;
+        let micEnabled = true;
+        let camEnabled = true;
+        let isMirrored = false;
+        let audioCtx = null;
+        let meterAnimId = null;
+
+        // Cegah layar HP mati saat streaming (Wake Lock)
+        async function requestWakeLock() {
+            try {
+                if ('wakeLock' in navigator) {
+                    await navigator.wakeLock.request('screen');
+                }
+            } catch (_) {}
+        }
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') requestWakeLock();
+        });
+
+        async function enumerateCameras() {
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const videoInputs = devices.filter(d => d.kind === 'videoinput');
+                if (videoInputs.length > 0) {
+                    const prevVal = cameraSelect.value;
+                    cameraSelect.innerHTML = '';
+                    videoInputs.forEach((dev, idx) => {
+                        const opt = document.createElement('option');
+                        opt.value = dev.deviceId;
+                        opt.textContent = dev.label || `Kamera ${idx + 1}`;
+                        cameraSelect.appendChild(opt);
+                    });
+                    if ([...cameraSelect.options].some(o => o.value === prevVal)) {
+                        cameraSelect.value = prevVal;
+                    }
+                }
+            } catch (_) {}
+        }
+
+        function startMicMeter(stream) {
+            cancelAnimationFrame(meterAnimId);
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const source = audioCtx.createMediaStreamSource(stream);
+                const analyser = audioCtx.createAnalyser();
+                analyser.fftSize = 256;
+                source.connect(analyser);
+                const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+                function updateMeter() {
+                    if (!micEnabled) {
+                        micMeter.style.width = '0%';
+                    } else {
+                        analyser.getByteFrequencyData(dataArray);
+                        let sum = 0;
+                        for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+                        const avg = sum / dataArray.length;
+                        micMeter.style.width = Math.min(100, Math.round(avg * 1.8)) + '%';
+                    }
+                    meterAnimId = requestAnimationFrame(updateMeter);
+                }
+                updateMeter();
+            } catch (_) {}
+        }
+
+        async function startMediaStream(isInitial = false) {
+            const height = parseInt(resSelect.value, 10);
+            const width = Math.round(height * (16 / 9));
+            const fps = parseInt(fpsSelect.value, 10);
+            const selectedCam = cameraSelect.value;
+
+            const videoConstraint = (selectedCam === 'user' || selectedCam === 'environment')
+                ? { facingMode: selectedCam, width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: fps } }
+                : { deviceId: { exact: selectedCam }, width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: fps } };
+
+            if (localStream) {
+                localStream.getTracks().forEach(t => t.stop());
+            }
+
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({
+                    video: videoConstraint,
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true
+                    }
+                });
+            } catch (err) {
+                txDot.className = 'dot';
+                txStatus.textContent = 'Izin kamera/mic ditolak';
                 return;
             }
 
-            decodeQueue = decodeQueue.then(async () => {
-                if (!incomingMeta) return;
-                const chunk = await decodeChunk(data);
-                receivedBuffers.push(chunk);
-                receivedBytes += chunk.byteLength;
+            // Terapkan status mute/hide saat ganti kamera/resolusi
+            localStream.getAudioTracks().forEach(t => t.enabled = micEnabled);
+            localStream.getVideoTracks().forEach(t => t.enabled = camEnabled);
 
-                const elapsed = (performance.now() - receiveStart) / 1000;
-                const mbps = elapsed > 0 ? (receivedBytes / (1024 * 1024)) / elapsed : 0;
-                const pct = Math.min(100, Math.round((receivedBytes / incomingMeta.size) * 100));
+            localVideo.srcObject = localStream;
+            startMicMeter(localStream);
 
-                showProgress(`Menerima ${incomingMeta.displayName}`, pct, mbps);
+            const vTrack = localStream.getVideoTracks()[0];
+            if (vTrack) {
+                const s = vTrack.getSettings();
+                resInfo.textContent = `${s.width || width}x${s.height || height} • ${Math.round(s.frameRate || fps)}fps`;
+            }
 
-                if (receivedBytes >= incomingMeta.size) {
-                    finalizeIncomingFile(conn);
-                }
-            });
-        });
+            if (isInitial) {
+                await enumerateCameras();
+                requestWakeLock();
+            }
 
-        conn.on('close', () => {
-            statusDot.className = 'dot';
-            statusText.textContent = 'Terputus';
-        });
-    }
+            // Ganti track tanpa memutus koneksi WebRTC jika sudah tersambung
+            if (mediaCall && mediaCall.peerConnection) {
+                const senders = mediaCall.peerConnection.getSenders();
+                const newVideoTrack = localStream.getVideoTracks()[0];
+                const newAudioTrack = localStream.getAudioTracks()[0];
 
-    // ============================================================
-    // PENGIRIMAN FILE
-    // ============================================================
-    function enqueueFiles(fileArray) {
-        if (!fileArray || fileArray.length === 0) return;
-        sendQueue = sendQueue.then(() => sendFileList(fileArray));
-    }
+                const vSender = senders.find(s => s.track && s.track.kind === 'video');
+                const aSender = senders.find(s => s.track && s.track.kind === 'audio');
 
-    async function sendFileList(fileArray) {
-        if (!activeConn || !activeConn.open) return;
+                if (vSender && newVideoTrack) await vSender.replaceTrack(newVideoTrack);
+                if (aSender && newAudioTrack) await aSender.replaceTrack(newAudioTrack);
+            } else {
+                connectToReceiver();
+            }
+        }
 
-        const CHUNK_SIZE = 64 * 1024;
-        const dc = activeConn.dataChannel;
+        function connectToReceiver() {
+            if (!peer.id || !localStream) return;
 
-        for (const file of fileArray) {
-            if (file.name === '.DS_Store' || file.name === 'Thumbs.db') continue;
-
-            const relPath = file.webkitRelativePath || file.customPath || file.name;
-            const downloadName = relPath.replace(/\//g, '__');
-
-            ackReceived = false;
-            const useCompression = await shouldCompressFile(file);
-
-            activeConn.send({
-                type: 'meta',
-                displayName: relPath,
-                downloadName: downloadName,
-                size: file.size,
-                fileType: file.type || 'application/octet-stream'
+            dataConn = peer.connect(targetPeerId, { reliable: true });
+            dataConn.on('open', () => {
+                dataConn.send({ type: 'mirror', value: isMirrored });
             });
 
-            const startTime = performance.now();
-            let offset = 0;
-            let totalWireBytes = 0;
-            showProgress(`Mengirim ${relPath}`, 0, 0);
+            mediaCall = peer.call(targetPeerId, localStream);
+            txDot.className = 'dot live';
+            txStatus.textContent = 'Live ke Overlay';
 
-            while (offset < file.size) {
-                const slice = file.slice(offset, offset + CHUNK_SIZE);
-                const rawBuffer = await slice.arrayBuffer();
-                const encodedPacket = await encodeChunk(rawBuffer, useCompression);
+            mediaCall.on('close', () => {
+                txDot.className = 'dot';
+                txStatus.textContent = 'Terputus';
+            });
+        }
 
-                while (dc && dc.bufferedAmount > 1024 * 1024) {
-                    await new Promise(r => setTimeout(r, 5));
-                }
+        peer.on('open', () => {
+            startMediaStream(true);
+        });
 
-                activeConn.send(encodedPacket);
-                offset += rawBuffer.byteLength;
-                totalWireBytes += encodedPacket.byteLength;
+        peer.on('error', () => {
+            txDot.className = 'dot';
+            txStatus.textContent = 'Gagal terhubung';
+        });
 
-                const elapsed = (performance.now() - startTime) / 1000;
-                const mbps = elapsed > 0 ? (offset / (1024 * 1024)) / elapsed : 0;
-                const pct = Math.min(99, Math.round((offset / file.size) * 100));
-                showProgress(`Mengirim ${relPath}`, pct, mbps);
+        // Event Listeners Kontrol HP
+        cameraSelect.addEventListener('change', () => startMediaStream(false));
+        resSelect.addEventListener('change', () => startMediaStream(false));
+        fpsSelect.addEventListener('change', () => startMediaStream(false));
+
+        btnMic.addEventListener('click', () => {
+            micEnabled = !micEnabled;
+            if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = micEnabled);
+            btnMic.classList.toggle('off', !micEnabled);
+            document.getElementById('icon-mic-on').style.display = micEnabled ? 'block' : 'none';
+            document.getElementById('icon-mic-off').style.display = micEnabled ? 'none' : 'block';
+        });
+
+        btnCam.addEventListener('click', () => {
+            camEnabled = !camEnabled;
+            if (localStream) localStream.getVideoTracks().forEach(t => t.enabled = camEnabled);
+            btnCam.classList.toggle('off', !camEnabled);
+            document.getElementById('icon-cam-on').style.display = camEnabled ? 'block' : 'none';
+            document.getElementById('icon-cam-off').style.display = camEnabled ? 'none' : 'block';
+        });
+
+        btnFlip.addEventListener('click', () => {
+            if (cameraSelect.options.length > 1) {
+                cameraSelect.selectedIndex = (cameraSelect.selectedIndex + 1) % cameraSelect.options.length;
+                startMediaStream(false);
             }
+        });
 
-            let wait = 0;
-            while (!ackReceived && wait < 100) {
-                await new Promise(r => setTimeout(r, 50));
-                wait++;
+        btnMirror.addEventListener('click', () => {
+            isMirrored = !isMirrored;
+            localVideo.classList.toggle('mirrored', isMirrored);
+            btnMirror.classList.toggle('active-accent', isMirrored);
+            if (dataConn && dataConn.open) {
+                dataConn.send({ type: 'mirror', value: isMirrored });
             }
-
-            const totalElapsed = (performance.now() - startTime) / 1000;
-            const avgMbps = totalElapsed > 0 ? (file.size / (1024 * 1024)) / totalElapsed : 0;
-            const savedPct = file.size > 0
-                ? Math.max(0, Math.round((1 - (totalWireBytes / file.size)) * 100))
-                : 0;
-
-            showProgress(`Selesai ${relPath}`, 100, avgMbps);
-            addFileRow(relPath, downloadName, file.size, null, false, savedPct);
-            hideProgress();
-        }
+        });
     }
-
-    async function extractDroppedItems(dataTransferItems) {
-        const files = [];
-
-        async function readAllEntries(reader) {
-            const all = [];
-            let batch;
-            do {
-                batch = await new Promise((resolve) => reader.readEntries(resolve));
-                all.push(...batch);
-            } while (batch.length > 0);
-            return all;
-        }
-
-        async function traverseEntry(entry, pathPrefix = '') {
-            if (entry.isFile) {
-                const file = await new Promise((resolve) => entry.file(resolve));
-                file.customPath = pathPrefix + file.name;
-                files.push(file);
-            } else if (entry.isDirectory) {
-                const entries = await readAllEntries(entry.createReader());
-                for (const child of entries) {
-                    await traverseEntry(child, pathPrefix + entry.name + '/');
-                }
-            }
-        }
-
-        const entries = [];
-        for (const item of dataTransferItems) {
-            if (item.webkitGetAsEntry) {
-                const entry = item.webkitGetAsEntry();
-                if (entry) entries.push(entry);
-            }
-        }
-
-        for (const entry of entries) {
-            await traverseEntry(entry, '');
-        }
-        return files;
-    }
-
-    // ============================================================
-    // UI HELPERS
-    // ============================================================
-    const FILE_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
-
-    let hideTimer = null;
-
-    function formatSize(bytes) {
-        if (bytes === 0) return '0 B';
-        const k = 1024, sizes = ['B', 'KB', 'MB', 'GB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return (bytes / Math.pow(k, i)).toFixed(1) + ' ' + sizes[i];
-    }
-
-    function showProgress(label, pct, mbps) {
-        clearTimeout(hideTimer);
-        const bar = document.getElementById('transfer-bar');
-        bar.style.display = 'block';
-        document.getElementById('transfer-name').textContent = label;
-        document.getElementById('transfer-stats').textContent = `${mbps.toFixed(1)} MB/s • ${pct}%`;
-        document.getElementById('progress-fill').style.width = pct + '%';
-    }
-
-    function hideProgress() {
-        clearTimeout(hideTimer);
-        hideTimer = setTimeout(() => {
-            document.getElementById('transfer-bar').style.display = 'none';
-        }, 1200);
-    }
-
-    function addFileRow(displayName, downloadName, size, url, isIncoming, savedPct) {
-        const empty = document.getElementById('fm-empty');
-        if (empty) empty.remove();
-
-        const list = document.getElementById('fm-list');
-        const row = document.createElement('div');
-        row.className = 'fm-row';
-
-        const nameCol = document.createElement('div');
-        nameCol.className = 'fm-name-col';
-
-        const iconSpan = document.createElement('span');
-        iconSpan.className = 'fm-icon';
-        iconSpan.innerHTML = FILE_ICON_SVG;
-
-        const nameSpan = document.createElement('span');
-        nameSpan.className = 'fm-filename';
-        nameSpan.title = displayName;
-        nameSpan.textContent = displayName;
-
-        nameCol.append(iconSpan, nameSpan);
-
-        const sizeCol = document.createElement('div');
-        sizeCol.className = 'fm-size';
-        sizeCol.textContent = formatSize(size);
-
-        const actionCol = document.createElement('div');
-        actionCol.className = 'fm-action';
-
-        if (isIncoming) {
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = downloadName;
-            link.className = 'btn-save';
-            link.textContent = 'Simpan';
-            actionCol.appendChild(link);
-            link.click();
-        } else {
-            const tag = document.createElement('span');
-            tag.className = 'tag-sent';
-            tag.textContent = savedPct >= 15 ? `Terkirim • -${savedPct}%` : 'Terkirim';
-            actionCol.appendChild(tag);
-        }
-
-        row.append(nameCol, sizeCol, actionCol);
-        list.prepend(row);
-    }
-
-    const filePicker = document.getElementById('file-picker');
-    const folderPicker = document.getElementById('folder-picker');
-    const dropzone = document.getElementById('dropzone');
-
-    filePicker.addEventListener('change', (e) => {
-        if (e.target.files.length > 0) {
-            enqueueFiles(Array.from(e.target.files));
-            filePicker.value = '';
-        }
-    });
-
-    folderPicker.addEventListener('change', (e) => {
-        if (e.target.files.length > 0) {
-            enqueueFiles(Array.from(e.target.files));
-            folderPicker.value = '';
-        }
-    });
-
-    dropzone.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        dropzone.classList.add('dragover');
-    });
-
-    dropzone.addEventListener('dragleave', () => {
-        dropzone.classList.remove('dragover');
-    });
-
-    dropzone.addEventListener('drop', async (e) => {
-        e.preventDefault();
-        dropzone.classList.remove('dragover');
-        if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
-            const files = await extractDroppedItems(e.dataTransfer.items);
-            enqueueFiles(files);
-        } else if (e.dataTransfer.files.length > 0) {
-            enqueueFiles(Array.from(e.dataTransfer.files));
-        }
-    });
 </script>
-
 </body>
 </html>
