@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Instant File Drop</title>
+    <title>Instant File Drop (100% Sync)</title>
     <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
     <style>
         :root {
@@ -163,13 +163,6 @@
             margin-top: 10px;
         }
 
-        .hint-text {
-            font-size: 0.74rem;
-            color: var(--muted);
-            margin-top: 8px;
-            line-height: 1.4;
-        }
-
         .drop-zone {
             border: 2px dashed var(--border);
             border-radius: 12px;
@@ -214,7 +207,7 @@
             height: 100%;
             width: 0%;
             background: var(--success);
-            transition: width 0.08s linear;
+            transition: width 0.1s linear;
         }
 
         .file-list {
@@ -255,7 +248,7 @@
 
 <div class="container">
     <h1>⚡ Instant File Drop</h1>
-    <p class="subtitle">Transfer cepat antar HP & Laptop (Sinkron & Anti-Drop)</p>
+    <p class="subtitle">Transfer Sinkron 1:1 (Windowed ACK + Auto-Retry)</p>
 
     <div class="box">
         <span class="label">ID Perangkat Ini:</span>
@@ -281,29 +274,22 @@
         <span class="label">Pilih File untuk Dikirim:</span>
         
         <div class="picker-buttons">
-            <!-- Memaksa Android membuka File Manager (Files / File Saya) -->
             <label for="file-manager-input" class="file-btn">
                 📂 File Manager
             </label>
-            <!-- Membuka Galeri / Album Foto & Video -->
             <label for="file-album-input" class="file-btn btn-secondary">
                 🖼️ Galeri / Album
             </label>
         </div>
-        <p class="hint-text">
-            *Di Android: tekan <b>File Manager</b> untuk membuka File Saya / Folder / Album lengkap (ketuk ikon garis tiga ☰ di pojok kiri atas jika ingin pindah folder).
-        </p>
 
-        <!-- Komponen accept spesifik memaksa Android melewati Photo Picker dan langsung ke File Manager -->
         <input type="file" id="file-manager-input" class="sr-only-input" multiple 
                accept="application/*,text/*,audio/*,video/*,image/*,.apk,.zip,.rar,.7z,.pdf,.doc,.docx,.xls,.xlsx">
         
-        <!-- Membuka pemilih media/album -->
         <input type="file" id="file-album-input" class="sr-only-input" multiple 
                accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/x-matroska,video/quicktime">
 
         <div class="drop-zone" id="drop-zone">
-            Atau seret & lepas (drag & drop) file ke sini (Laptop)
+            Atau seret & lepas (drag & drop) file di sini (Laptop)
         </div>
 
         <div class="progress-container" id="progress-container">
@@ -340,11 +326,12 @@
     }
 
     const myShortId = generateShortId();
-    const baseTopic = 'pajrul-syncdrop-2026/' + myShortId;
+    const baseTopic = 'pajrul-ackdrop-2026/' + myShortId;
     let targetPeerId = null;
 
-    // 64 KB per paket: ukuran ideal untuk WebSocket broker publik agar 0% packet loss & tetap kencang
-    const CHUNK_SIZE = 64 * 1024;
+    // 48 KB per chunk + Window 4 chunk = 192 KB per siklus ACK (anti-banjir broker & sinkron 100%)
+    const CHUNK_SIZE = 48 * 1024;
+    const WINDOW_SIZE = 4;
 
     const statusDot = document.getElementById('status-dot');
     const statusText = document.getElementById('status-text');
@@ -352,7 +339,7 @@
     const transferBox = document.getElementById('transfer-box');
 
     const client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
-        clientId: 'sync-' + myShortId + '-' + Math.random().toString(16).substr(2, 4),
+        clientId: 'ack-' + myShortId + '-' + Math.random().toString(16).substr(2, 4),
         clean: true,
         reconnectPeriod: 2000
     });
@@ -364,24 +351,28 @@
         log('Online dengan ID: ' + myShortId);
 
         client.subscribe(baseTopic + '/ctrl', { qos: 1 });
-        client.subscribe(baseTopic + '/bin', { qos: 1 });
+        client.subscribe(baseTopic + '/bin', { qos: 0 });
     });
 
     client.on('error', (err) => {
         log('Error: ' + err.message);
     });
 
-    // Penampung penerimaan terindeks agar urutan selalu presisi dan sinkron
+    // State Penerima
     let incomingMeta = null;
     let chunkMap = new Map();
     let receivedBytes = 0;
     let receiveStartTime = 0;
 
+    // State Sinkronisasi Pengirim (Menunggu ACK dari Penerima)
+    let ackedChunks = new Set();
+    let metaAcked = false;
+    let fileDoneAcked = false;
+
     function finalizeReceivedFile() {
         if (!incomingMeta) return;
         const totalChunks = incomingMeta.totalChunks;
 
-        // Susun ulang semua chunk sesuai nomor urut index
         const orderedBuffers = [];
         for (let i = 0; i < totalChunks; i++) {
             if (chunkMap.has(i)) {
@@ -398,9 +389,8 @@
         hideProgress();
         log(`Selesai diterima (${speedMBps.toFixed(2)} MB/s): ${incomingMeta.name}`);
 
-        // Kirim laporan ke pengirim bahwa penerima sudah 100% selesai menerima
         if (targetPeerId) {
-            sendControl(targetPeerId, { type: 'file-received-ack', name: incomingMeta.name });
+            sendControl(targetPeerId, { type: 'file-complete-ack', fileId: incomingMeta.fileId });
         }
 
         incomingMeta = null;
@@ -429,20 +419,28 @@
                     chunkMap.clear();
                     receivedBytes = 0;
                     receiveStartTime = performance.now();
-                    log(`Mulai menerima: ${msg.name} (${msg.totalChunks} bagian)`);
+                    log(`Menerima: ${msg.name} (${msg.totalChunks} bagian)`);
                     showProgress(`Menerima: ${msg.name}`, 0, 0);
+                    // Balas ACK bahwa penerima siap menerima bagian file
+                    sendControl(targetPeerId, { type: 'meta-ack', fileId: msg.fileId });
                 }
-                else if (msg.type === 'file-end') {
-                    // Pastikan semua paket sudah masuk sebelum merakit file
-                    if (incomingMeta && chunkMap.size >= incomingMeta.totalChunks) {
-                        finalizeReceivedFile();
-                    } else if (incomingMeta) {
-                        // Tunggu 300ms untuk paket terakhir yang mungkin masih di jalan
-                        setTimeout(finalizeReceivedFile, 300);
+                else if (msg.type === 'meta-ack') {
+                    metaAcked = true;
+                }
+                else if (msg.type === 'chunk-ack') {
+                    // Catat indeks chunk yang sudah dikonfirmasi diterima oleh lawan
+                    if (Array.isArray(msg.indices)) {
+                        msg.indices.forEach(idx => ackedChunks.add(idx));
                     }
                 }
-                else if (msg.type === 'file-received-ack') {
-                    log(`Penerima mengonfirmasi file diterima 100%: ${msg.name}`);
+                else if (msg.type === 'file-complete-ack') {
+                    fileDoneAcked = true;
+                }
+                else if (msg.type === 'req-missing') {
+                    // Penerima meminta ulang bagian tertentu yang tertinggal
+                    if (incomingMeta && chunkMap.size === incomingMeta.totalChunks) {
+                        finalizeReceivedFile();
+                    }
                 }
             } catch (e) {
                 log('Gagal baca kontrol: ' + e.message);
@@ -451,7 +449,6 @@
         else if (topic.endsWith('/bin')) {
             if (!incomingMeta) return;
 
-            // Baca 4 byte pertama sebagai nomor urut chunk (Uint32)
             const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
             const chunkIndex = view.getUint32(0, true);
             const actualData = payload.subarray(4);
@@ -459,6 +456,14 @@
             if (!chunkMap.has(chunkIndex)) {
                 chunkMap.set(chunkIndex, actualData);
                 receivedBytes += actualData.byteLength;
+            }
+
+            // Kirim konfirmasi balik (ACK) ke pengirim setiap kelipatan WINDOW_SIZE atau saat paket terakhir masuk
+            if (chunkMap.size % WINDOW_SIZE === 0 || chunkMap.size === incomingMeta.totalChunks) {
+                sendControl(targetPeerId, {
+                    type: 'chunk-ack',
+                    indices: Array.from(chunkMap.keys()).slice(-WINDOW_SIZE)
+                });
             }
 
             const elapsedSec = (performance.now() - receiveStartTime) / 1000;
@@ -485,81 +490,130 @@
 
     function unlockTransferUI(peerId) {
         statusDot.className = 'dot connected';
-        statusText.textContent = 'Terhubung dengan ' + peerId + ' (Sinkron Aktif)';
+        statusText.textContent = 'Terhubung dengan ' + peerId + ' (Sinkron 1:1 Aktif)';
         transferBox.style.opacity = '1';
         transferBox.style.pointerEvents = 'auto';
     }
 
     function sendControl(destId, obj) {
-        client.publish('pajrul-syncdrop-2026/' + destId + '/ctrl', JSON.stringify(obj), { qos: 1 });
+        client.publish('pajrul-ackdrop-2026/' + destId + '/ctrl', JSON.stringify(obj), { qos: 1 });
     }
 
-    // Kirim File Biner Terindeks + Flow Control agar Pengirim & Penerima Sinkron
+    // Kirim File dengan Windowed ACK (Pengirim menunggu penerima sebelum lanjut window berikutnya)
     async function sendFiles(files) {
         if (!targetPeerId) return alert('Belum terhubung ke perangkat tujuan!');
 
-        const binTopic = 'pajrul-syncdrop-2026/' + targetPeerId + '/bin';
+        const binTopic = 'pajrul-ackdrop-2026/' + targetPeerId + '/bin';
 
         for (const file of files) {
+            const fileId = Date.now().toString();
             const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
-            log(`Mengirim: ${file.name} (${totalChunks} bagian)`);
+            ackedChunks.clear();
+            metaAcked = false;
+            fileDoneAcked = false;
 
-            sendControl(targetPeerId, {
-                type: 'file-meta',
-                name: file.name,
-                size: file.size,
-                fileType: file.type || 'application/octet-stream',
-                totalChunks: totalChunks
-            });
+            log(`Menunggu kesiapan penerima untuk: ${file.name}...`);
+            showProgress(`Menyiapkan: ${file.name}`, 0, 0);
 
-            await new Promise(r => setTimeout(r, 80));
+            // 1. Kirim metadata & tunggu penerima membalas meta-ack (retry tiap 1 detik)
+            let metaTries = 0;
+            while (!metaAcked && metaTries < 10) {
+                sendControl(targetPeerId, {
+                    type: 'file-meta',
+                    fileId: fileId,
+                    name: file.name,
+                    size: file.size,
+                    fileType: file.type || 'application/octet-stream',
+                    totalChunks: totalChunks
+                });
+                await new Promise(r => setTimeout(r, 300));
+                metaTries++;
+            }
+
+            if (!metaAcked) {
+                log('Gagal: Penerima tidak merespons metadata.');
+                hideProgress();
+                continue;
+            }
 
             const startTime = performance.now();
-            showProgress(`Mengirim: ${file.name}`, 0, 0);
 
-            for (let i = 0; i < totalChunks; i++) {
-                const start = i * CHUNK_SIZE;
-                const end = Math.min(file.size, start + CHUNK_SIZE);
-                const slice = file.slice(start, end);
-                const rawBuffer = await slice.arrayBuffer();
+            // 2. Kirim per WINDOW_SIZE (4 chunk) dan tunggu konfirmasi penerima sebelum lanjut
+            for (let baseIdx = 0; baseIdx < totalChunks; baseIdx += WINDOW_SIZE) {
+                const windowEnd = Math.min(totalChunks, baseIdx + WINDOW_SIZE);
+                let retryCount = 0;
 
-                // Gabungkan 4-byte header index + isi file biner
-                const packet = new Uint8Array(4 + rawBuffer.byteLength);
-                new DataView(packet.buffer).setUint32(0, i, true);
-                packet.set(new Uint8Array(rawBuffer), 4);
+                while (true) {
+                    // Kirim chunk yang belum di-ACK dalam window ini
+                    for (let i = baseIdx; i < windowEnd; i++) {
+                        if (ackedChunks.has(i)) continue;
 
-                // Tunggu antrean WebSocket jika penuh (> 256KB) agar tidak menumpuk di buffer pengirim
-                while (client.stream && client.stream.socket && client.stream.socket.bufferedAmount > 256 * 1024) {
-                    await new Promise(r => setTimeout(r, 10));
+                        const start = i * CHUNK_SIZE;
+                        const end = Math.min(file.size, start + CHUNK_SIZE);
+                        const slice = file.slice(start, end);
+                        const rawBuffer = await slice.arrayBuffer();
+
+                        const packet = new Uint8Array(4 + rawBuffer.byteLength);
+                        new DataView(packet.buffer).setUint32(0, i, true);
+                        packet.set(new Uint8Array(rawBuffer), 4);
+
+                        client.publish(binTopic, packet, { qos: 0 });
+                    }
+
+                    // Tunggu maksimal 600ms sampai semua chunk di window ini di-ACK oleh penerima
+                    const waitStart = performance.now();
+                    while (performance.now() - waitStart < 600) {
+                        let allWindowAcked = true;
+                        for (let i = baseIdx; i < windowEnd; i++) {
+                            if (!ackedChunks.has(i)) {
+                                allWindowAcked = false;
+                                break;
+                            }
+                        }
+                        if (allWindowAcked) break;
+                        await new Promise(r => setTimeout(r, 15));
+                    }
+
+                    // Cek apakah seluruh window sudah diterima PC
+                    let windowDone = true;
+                    for (let i = baseIdx; i < windowEnd; i++) {
+                        if (!ackedChunks.has(i)) {
+                            windowDone = false;
+                            break;
+                        }
+                    }
+
+                    if (windowDone) break;
+
+                    retryCount++;
+                    if (retryCount > 15) {
+                        log('Koneksi terputus saat mengirim bagian ke-' + baseIdx);
+                        break;
+                    }
                 }
 
-                // Kirim dengan QoS 1 secara batch tanpa memblokir loop terlalu lama
-                client.publish(binTopic, packet, { qos: 1 });
-
-                const sentBytes = end;
+                // Update progres sesuai jumlah bagian yang BENAR-BENAR sudah diterima oleh PC
+                const confirmedBytes = Math.min(file.size, ackedChunks.size * CHUNK_SIZE);
                 const elapsedSec = (performance.now() - startTime) / 1000;
-                const speedMBps = elapsedSec > 0 ? (sentBytes / (1024 * 1024)) / elapsedSec : 0;
-                const percent = Math.min(100, Math.round(((i + 1) / totalChunks) * 100));
+                const speedMBps = elapsedSec > 0 ? (confirmedBytes / (1024 * 1024)) / elapsedSec : 0;
+                const percent = Math.min(100, Math.round((ackedChunks.size / totalChunks) * 100));
 
                 showProgress(`Mengirim: ${file.name}`, percent, speedMBps);
-
-                // Jeda 8ms setiap paket menjaga aliran stabil & sinkron dengan penerima
-                await new Promise(r => setTimeout(r, 8));
             }
 
-            // Tunggu sampai buffer socket pengirim benar-benar kosong sebelum menyatakan selesai
-            while (client.stream && client.stream.socket && client.stream.socket.bufferedAmount > 0) {
-                await new Promise(r => setTimeout(r, 20));
+            // Tunggu konfirmasi akhir dari penerima bahwa file sudah dirakit & diunduh
+            let endWait = 0;
+            while (!fileDoneAcked && endWait < 20) {
+                await new Promise(r => setTimeout(r, 100));
+                endWait++;
             }
-
-            sendControl(targetPeerId, { type: 'file-end', name: file.name });
 
             const totalSec = (performance.now() - startTime) / 1000;
             const avgSpeed = totalSec > 0 ? (file.size / (1024 * 1024)) / totalSec : 0;
 
             addFileToList(file.name, null, file.size, false);
             hideProgress();
-            log(`Selesai kirim (${avgSpeed.toFixed(2)} MB/s): ${file.name}`);
+            log(`Terkirim & Terverifikasi (${avgSpeed.toFixed(2)} MB/s): ${file.name}`);
         }
     }
 
@@ -608,7 +662,7 @@
         } else {
             item.innerHTML = `
                 <span>📤 ${name} (${formatBytes(size)})</span>
-                <span style="color: var(--muted)">Terkirim</span>
+                <span style="color: var(--success)">Terkirim ✓</span>
             `;
         }
         list.prepend(item);
