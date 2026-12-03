@@ -338,6 +338,7 @@
         <div class="fm-toolbar">
             <div class="fm-path">Daftar File</div>
             <div class="toolbar-actions">
+                <!-- Tombol Folder hanya tampil di browser Desktop yang mendukung webkitdirectory -->
                 <label for="folder-picker" class="btn-secondary" id="folder-btn" style="display:none;">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
                     <span>Pilih Folder</span>
@@ -347,8 +348,9 @@
                     <span>Pilih File</span>
                 </label>
             </div>
-            <!-- accept="*/*" + daftar MIME eksplisit memaksa Android memunculkan File Manager/Dokumen di sheet sistem -->
-            <input type="file" id="file-picker" class="sr-only" multiple accept="*/*,application/octet-stream,application/zip,application/vnd.android.package-archive">
+            <!-- Input multi-file universal (termasuk arsip ZIP/RAR/7Z untuk folder dari Android) -->
+            <input type="file" id="file-picker" class="sr-only" multiple>
+            <!-- Input folder untuk Desktop -->
             <input type="file" id="folder-picker" class="sr-only" webkitdirectory directory multiple>
         </div>
 
@@ -386,6 +388,7 @@
     const qrPanel = document.getElementById('qr-panel');
     const fmWorkspace = document.getElementById('fm-workspace');
 
+    // Deteksi dukungan folder picker (Android/iOS tidak mendukung webkitdirectory)
     const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     const folderInput = document.getElementById('folder-picker');
     if (!isMobile && 'webkitdirectory' in folderInput) {
@@ -394,7 +397,9 @@
     }
 
     // ============================================================
-    // FAST BINARY CODEC (ZERO-OVERHEAD UNTUK FILE TERKOMPRESI)
+    // CUSTOM BINARY CODEC (SPEED OPTIMIZER: ENCODE & DECODE)
+    // Struktur Paket: [1 Byte Flag] + [Payload Biner]
+    // Flag 0x00 = Raw Binary | Flag 0x01 = Deflate-Raw Compressed
     // ============================================================
     async function encodeChunk(arrayBuffer, useCompression) {
         const rawView = new Uint8Array(arrayBuffer);
@@ -448,19 +453,8 @@
         return new Uint8Array(decompressedBuffer);
     }
 
-    // Lewati pengujian kompresi untuk ekstensi yang sudah padat (APK, ZIP, MP4, JPG, dll)
-    const PRECOMPRESSED_EXT = new Set([
-        'apk', 'zip', 'rar', '7z', 'gz', 'tar', 'xz',
-        'mp4', 'mkv', 'avi', 'mov', 'webm',
-        'mp3', 'aac', 'ogg', 'flac', 'm4a',
-        'jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf'
-    ]);
-
     async function shouldCompressFile(file) {
-        if (typeof CompressionStream === 'undefined' || file.size < 32768) return false;
-        const ext = file.name.split('.').pop().toLowerCase();
-        if (PRECOMPRESSED_EXT.has(ext)) return false;
-
+        if (typeof CompressionStream === 'undefined' || file.size < 16384) return false;
         const sampleSlice = await file.slice(0, 65536).arrayBuffer();
         const encoded = await encodeChunk(sampleSlice, true);
         return encoded.byteLength < (sampleSlice.byteLength * 0.85);
@@ -488,8 +482,7 @@
             document.getElementById('qr-title').textContent = 'Menyambungkan perangkat...';
             document.getElementById('qr-box').style.display = 'none';
 
-            // serialization: 'raw' melewati overhead BinaryPack PeerJS agar transfer jauh lebih kencang
-            const conn = peer.connect(targetPeerId, { reliable: true, serialization: 'raw' });
+            const conn = peer.connect(targetPeerId, { reliable: true });
             setupConnection(conn);
         } else {
             statusDot.className = 'dot ready';
@@ -516,11 +509,11 @@
         statusText.textContent = 'Gagal terhubung';
     });
 
+    // Antrean decode berurutan agar potongan file tidak tertukar urutannya
     let incomingMeta = null;
     let receivedBuffers = [];
     let receivedBytes = 0;
     let receiveStart = 0;
-    let lastUiUpdate = 0;
     let ackReceived = false;
     let decodeQueue = Promise.resolve();
 
@@ -539,23 +532,18 @@
         });
 
         conn.on('data', (data) => {
-            // Dengan serialization: 'raw', pesan kontrol dikirim sebagai JSON string
-            if (typeof data === 'string') {
-                try {
-                    const msg = JSON.parse(data);
-                    if (msg.type === 'meta') {
-                        decodeQueue = decodeQueue.then(() => {
-                            incomingMeta = msg;
-                            receivedBuffers = [];
-                            receivedBytes = 0;
-                            receiveStart = performance.now();
-                            lastUiUpdate = 0;
-                            showProgress(`Menerima ${msg.displayName}`, 0, 0);
-                        });
-                    } else if (msg.type === 'done-ack') {
-                        ackReceived = true;
-                    }
-                } catch (e) {}
+            if (data && typeof data === 'object' && !(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) {
+                if (data.type === 'meta') {
+                    decodeQueue = decodeQueue.then(() => {
+                        incomingMeta = data;
+                        receivedBuffers = [];
+                        receivedBytes = 0;
+                        receiveStart = performance.now();
+                        showProgress(`Menerima ${data.displayName}`, 0, 0);
+                    });
+                } else if (data.type === 'done-ack') {
+                    ackReceived = true;
+                }
                 return;
             }
 
@@ -565,14 +553,11 @@
                 receivedBuffers.push(chunk);
                 receivedBytes += chunk.byteLength;
 
-                const now = performance.now();
-                if (now - lastUiUpdate > 100 || receivedBytes >= incomingMeta.size) {
-                    lastUiUpdate = now;
-                    const elapsed = (now - receiveStart) / 1000;
-                    const mbps = elapsed > 0 ? (receivedBytes / (1024 * 1024)) / elapsed : 0;
-                    const pct = Math.min(100, Math.round((receivedBytes / incomingMeta.size) * 100));
-                    showProgress(`Menerima ${incomingMeta.displayName}`, pct, mbps);
-                }
+                const elapsed = (performance.now() - receiveStart) / 1000;
+                const mbps = elapsed > 0 ? (receivedBytes / (1024 * 1024)) / elapsed : 0;
+                const pct = Math.min(100, Math.round((receivedBytes / incomingMeta.size) * 100));
+
+                showProgress(`Menerima ${incomingMeta.displayName}`, pct, mbps);
 
                 if (receivedBytes >= incomingMeta.size) {
                     const blob = new Blob(receivedBuffers, { type: incomingMeta.fileType });
@@ -580,7 +565,7 @@
                     addFileRow(incomingMeta.displayName, incomingMeta.downloadName, incomingMeta.size, url, true, 0);
                     hideProgress();
 
-                    conn.send(JSON.stringify({ type: 'done-ack' }));
+                    conn.send({ type: 'done-ack' });
 
                     incomingMeta = null;
                     receivedBuffers = [];
@@ -595,33 +580,16 @@
     }
 
     // ============================================================
-    // HIGH-THROUGHPUT STREAMING (256KB CHUNK + EVENT BACKPRESSURE)
+    // PENGIRIMAN FILE & FOLDER DENGAN ENCODER OTOMATIS
     // ============================================================
-    function waitForBufferDrain(dc, lowWaterMark) {
-        return new Promise((resolve) => {
-            if (!dc || dc.bufferedAmount <= lowWaterMark) {
-                resolve();
-                return;
-            }
-            dc.bufferedAmountLowThreshold = lowWaterMark;
-            const onLow = () => {
-                dc.removeEventListener('bufferedamountlow', onLow);
-                resolve();
-            };
-            dc.addEventListener('bufferedamountlow', onLow);
-        });
-    }
-
     async function sendFileList(fileArray) {
         if (!activeConn || !activeConn.open || fileArray.length === 0) return;
 
-        // 256 KB per chunk + 4 MB buffer threshold untuk throughput Wi-Fi maksimal
-        const CHUNK_SIZE = 256 * 1024;
-        const HIGH_WATER = 4 * 1024 * 1024;
-        const LOW_WATER = 1 * 1024 * 1024;
+        const CHUNK_SIZE = 64 * 1024;
         const dc = activeConn.dataChannel;
 
         for (const file of fileArray) {
+            // Abaikan file sistem tersembunyi (seperti .DS_Store / Thumbs.db)
             if (file.name === '.DS_Store' || file.name === 'Thumbs.db') continue;
 
             const relPath = file.webkitRelativePath || file.customPath || file.name;
@@ -630,45 +598,40 @@
             ackReceived = false;
             const useCompression = await shouldCompressFile(file);
 
-            activeConn.send(JSON.stringify({
+            activeConn.send({
                 type: 'meta',
                 displayName: relPath,
                 downloadName: downloadName,
                 size: file.size,
                 fileType: file.type || 'application/octet-stream'
-            }));
+            });
 
             const startTime = performance.now();
-            let lastSendUi = 0;
             let offset = 0;
             let totalWireBytes = 0;
             showProgress(`Mengirim ${relPath}`, 0, 0);
 
             while (offset < file.size) {
-                if (dc && dc.bufferedAmount > HIGH_WATER) {
-                    await waitForBufferDrain(dc, LOW_WATER);
-                }
-
                 const slice = file.slice(offset, offset + CHUNK_SIZE);
                 const rawBuffer = await slice.arrayBuffer();
                 const encodedPacket = await encodeChunk(rawBuffer, useCompression);
+
+                while (dc && dc.bufferedAmount > 1024 * 1024) {
+                    await new Promise(r => setTimeout(r, 5));
+                }
 
                 activeConn.send(encodedPacket);
                 offset += rawBuffer.byteLength;
                 totalWireBytes += encodedPacket.byteLength;
 
-                const now = performance.now();
-                if (now - lastSendUi > 100 || offset >= file.size) {
-                    lastSendUi = now;
-                    const elapsed = (now - startTime) / 1000;
-                    const mbps = elapsed > 0 ? (offset / (1024 * 1024)) / elapsed : 0;
-                    const pct = Math.min(99, Math.round((offset / file.size) * 100));
-                    showProgress(`Mengirim ${relPath}`, pct, mbps);
-                }
+                const elapsed = (performance.now() - startTime) / 1000;
+                const mbps = elapsed > 0 ? (offset / (1024 * 1024)) / elapsed : 0;
+                const pct = Math.min(99, Math.round((offset / file.size) * 100));
+                showProgress(`Mengirim ${relPath}`, pct, mbps);
             }
 
             let wait = 0;
-            while (!ackReceived && wait < 120) {
+            while (!ackReceived && wait < 100) {
                 await new Promise(r => setTimeout(r, 50));
                 wait++;
             }
@@ -685,6 +648,7 @@
         }
     }
 
+    // Ekstrak seluruh isi folder secara rekursif saat Drag & Drop di Desktop
     async function extractDroppedItems(dataTransferItems) {
         const files = [];
         async function traverseEntry(entry, pathPrefix = '') {
