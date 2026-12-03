@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>P2P Local File Drop</title>
-    <!-- Menggunakan PeerJS CDN untuk koneksi WebRTC P2P -->
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <style>
         :root {
@@ -156,6 +155,7 @@
             height: 10px;
             border-radius: 50%;
             background-color: #ef4444;
+            flex-shrink: 0;
         }
 
         .dot.online { background-color: #eab308; }
@@ -217,12 +217,18 @@
             justify-content: space-between;
             align-items: center;
             font-size: 0.85rem;
+            gap: 8px;
+        }
+
+        .file-item span {
+            word-break: break-all;
         }
 
         .file-item a {
             color: var(--success);
             text-decoration: none;
             font-weight: 600;
+            white-space: nowrap;
         }
     </style>
 </head>
@@ -277,7 +283,6 @@
 </div>
 
 <script>
-    // Generate ID pendek 4 karakter agar mudah diketik di HP/Laptop
     function generateShortId() {
         const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
         let id = '';
@@ -288,31 +293,44 @@
     }
 
     const myShortId = generateShortId();
-    // Prefix unik agar tidak bentrok dengan pengguna PeerJS publik lain
     const peerPrefix = 'pajrul-drop-'; 
-    const peer = new Peer(peerPrefix + myShortId);
+
+    const peer = new Peer(peerPrefix + myShortId, {
+        debug: 2,
+        config: {
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' },
+                { urls: 'stun:stun2.l.google.com:19302' }
+            ]
+        }
+    });
 
     let conn = null;
-    const CHUNK_SIZE = 64 * 1024; // 64KB per chunk agar stabil di browser HP & Laptop
+    let connectTimeout = null;
+    const CHUNK_SIZE = 32 * 1024;
 
     const statusDot = document.getElementById('status-dot');
     const statusText = document.getElementById('status-text');
     const myIdEl = document.getElementById('my-id');
     const transferBox = document.getElementById('transfer-box');
 
-    // Saat Peer siap
     peer.on('open', (id) => {
         myIdEl.textContent = myShortId;
-        statusDot.classList.add('online');
-        statusText.textContent = 'Siap. Masukkan ID perangkat lain atau tunggu koneksi.';
+        statusDot.className = 'dot online';
+        statusText.textContent = 'Siap. Masukkan ID lawan lalu klik Hubungkan.';
     });
 
     peer.on('error', (err) => {
+        clearTimeout(connectTimeout);
         console.error(err);
-        statusText.textContent = 'Error: ' + err.type;
+        if (err.type === 'peer-unavailable') {
+            statusText.textContent = 'Gagal: ID tidak ditemukan (cek huruf/angka atau refresh).';
+        } else {
+            statusText.textContent = 'Error jaringan: ' + err.type;
+        }
     });
 
-    // Menerima koneksi masuk dari perangkat lain
     peer.on('connection', (incomingConn) => {
         if (conn && conn.open) {
             incomingConn.close();
@@ -322,20 +340,35 @@
         setupConnection();
     });
 
-    // Menghubungkan ke perangkat tujuan
     function connectToPeer() {
         const targetId = document.getElementById('peer-id-input').value.trim().toUpperCase();
         if (!targetId) return alert('Masukkan ID tujuan terlebih dahulu!');
         if (targetId === myShortId) return alert('Tidak bisa terhubung ke ID sendiri!');
 
+        if (conn) {
+            conn.close();
+        }
+
         statusText.textContent = 'Menghubungkan ke ' + targetId + '...';
-        conn = peer.connect(peerPrefix + targetId, { reliable: true });
+        
+        conn = peer.connect(peerPrefix + targetId, {
+            reliable: true,
+            serialization: 'binary'
+        });
+
+        clearTimeout(connectTimeout);
+        connectTimeout = setTimeout(() => {
+            if (!conn || !conn.open) {
+                statusText.textContent = 'Timeout! Coba hubungkan dari arah sebaliknya (HP ke Laptop).';
+            }
+        }, 10000);
+
         setupConnection();
     }
 
-    // Mengatur event setelah terhubung P2P
     function setupConnection() {
         conn.on('open', () => {
+            clearTimeout(connectTimeout);
             const remoteShortId = conn.peer.replace(peerPrefix, '');
             statusDot.className = 'dot connected';
             statusText.textContent = 'Terhubung dengan ' + remoteShortId + ' (P2P Aktif)';
@@ -351,27 +384,29 @@
             conn = null;
         });
 
-        // Variabel penampung file yang diterima
+        conn.on('error', (err) => {
+            clearTimeout(connectTimeout);
+            statusText.textContent = 'Koneksi error: ' + err;
+        });
+
         let incomingFileInfo = null;
         let receivedBuffers = [];
         let receivedBytes = 0;
 
         conn.on('data', (data) => {
-            // 1. Menerima metadata file
-            if (data.type === 'file-meta') {
+            if (data && data.type === 'file-meta') {
                 incomingFileInfo = data;
                 receivedBuffers = [];
                 receivedBytes = 0;
                 showProgress(`Menerima: ${data.name}`, 0);
             } 
-            // 2. Menerima potongan (chunk) binary file
             else if (data instanceof ArrayBuffer || data instanceof Uint8Array) {
+                if (!incomingFileInfo) return;
                 receivedBuffers.push(data);
                 receivedBytes += data.byteLength;
                 const percent = Math.round((receivedBytes / incomingFileInfo.size) * 100);
                 showProgress(`Menerima: ${incomingFileInfo.name}`, percent);
 
-                // Jika semua chunk sudah terkumpul
                 if (receivedBytes >= incomingFileInfo.size) {
                     const blob = new Blob(receivedBuffers, { type: incomingFileInfo.fileType });
                     const url = URL.createObjectURL(blob);
@@ -384,12 +419,10 @@
         });
     }
 
-    // Fungsi Mengirim File secara bertahap (Chunking)
     async function sendFiles(files) {
         if (!conn || !conn.open) return alert('Belum terhubung ke perangkat lain!');
 
         for (const file of files) {
-            // Kirim info file terlebih dahulu
             conn.send({
                 type: 'file-meta',
                 name: file.name,
@@ -404,8 +437,7 @@
                 const slice = file.slice(offset, offset + CHUNK_SIZE);
                 const buffer = await slice.arrayBuffer();
                 
-                // Cegah buffer overflow pada WebRTC DataChannel
-                while (conn.dataChannel.bufferedAmount > 1024 * 1024) {
+                while (conn.dataChannel.bufferedAmount > 512 * 1024) {
                     await new Promise(r => setTimeout(r, 10));
                 }
 
@@ -421,7 +453,6 @@
         }
     }
 
-    // UI Helpers
     function copyId() {
         navigator.clipboard.writeText(myShortId);
         alert('ID ' + myShortId + ' disalin!');
@@ -459,7 +490,6 @@
                 <span>📥 ${name} (${formatBytes(size)})</span>
                 <a href="${url}" download="${name}">Simpan</a>
             `;
-            // Otomatis trigger download di browser
             const a = document.createElement('a');
             a.href = url;
             a.download = name;
@@ -473,7 +503,6 @@
         list.prepend(item);
     }
 
-    // Event Listener Input & Drag-Drop
     const fileInput = document.getElementById('file-input');
     const dropZone = document.getElementById('drop-zone');
 
