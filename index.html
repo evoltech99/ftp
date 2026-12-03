@@ -3,8 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Instant File Drop (WebSocket)</title>
-    <!-- Menggunakan MQTT.js over WebSocket (Pasti tembus Hotspot HP) -->
+    <title>Instant File Drop (High Speed)</title>
     <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
     <style>
         :root {
@@ -87,7 +86,7 @@
             color: var(--primary);
         }
 
-        button {
+        button, .file-btn {
             background-color: var(--primary);
             color: white;
             border: none;
@@ -96,15 +95,28 @@
             font-weight: 600;
             cursor: pointer;
             font-size: 0.88rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            text-align: center;
         }
 
-        button:hover { background-color: var(--primary-hover); }
+        button:hover, .file-btn:hover { background-color: var(--primary-hover); }
 
         .btn-outline {
             background: transparent;
             border: 1px solid var(--border);
             padding: 6px 12px;
             font-size: 0.8rem;
+        }
+
+        .btn-secondary {
+            background-color: #334155;
+        }
+
+        .btn-secondary:hover {
+            background-color: #475569;
         }
 
         .connect-row {
@@ -144,23 +156,38 @@
         .dot.online { background-color: #eab308; }
         .dot.connected { background-color: var(--success); }
 
-        .drop-zone {
-            border: 2px dashed var(--border);
-            border-radius: 12px;
-            padding: 24px 14px;
-            text-align: center;
-            cursor: pointer;
+        .picker-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
             margin-top: 10px;
         }
 
-        .drop-zone:hover, .drop-zone.dragover {
+        .drop-zone {
+            border: 2px dashed var(--border);
+            border-radius: 12px;
+            padding: 18px 14px;
+            text-align: center;
+            margin-top: 10px;
+            color: var(--muted);
+            font-size: 0.82rem;
+        }
+
+        .drop-zone.dragover {
             border-color: var(--primary);
             background: rgba(59, 130, 246, 0.08);
         }
 
-        .drop-zone p {
-            color: var(--muted);
-            font-size: 0.88rem;
+        /* Input file tetap valid secara aksesibilitas tanpa display:none agar Android memunculkan File Manager */
+        .sr-only-input {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            border: 0;
         }
 
         .progress-container {
@@ -181,7 +208,7 @@
             height: 100%;
             width: 0%;
             background: var(--success);
-            transition: width 0.1s;
+            transition: width 0.08s linear;
         }
 
         .file-list {
@@ -203,7 +230,7 @@
         }
 
         .file-item span { word-break: break-all; }
-        .file-item a { color: var(--success); text-decoration: none; font-weight: 600; }
+        .file-item a { color: var(--success); text-decoration: none; font-weight: 600; white-space: nowrap; }
 
         .debug-log {
             background: #090d16;
@@ -213,7 +240,7 @@
             font-family: monospace;
             font-size: 0.72rem;
             color: #64748b;
-            max-height: 100px;
+            max-height: 95px;
             overflow-y: auto;
         }
     </style>
@@ -222,7 +249,7 @@
 
 <div class="container">
     <h1>⚡ Instant File Drop</h1>
-    <p class="subtitle">Transfer file cepat antar HP & Laptop (Anti-Blokir Hotspot)</p>
+    <p class="subtitle">Transfer cepat antar HP & Laptop (High-Speed Binary WSS)</p>
 
     <div class="box">
         <span class="label">ID Perangkat Ini:</span>
@@ -245,16 +272,32 @@
     </div>
 
     <div class="box" id="transfer-box" style="opacity: 0.4; pointer-events: none;">
-        <span class="label">Kirim File:</span>
-        <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
-            <p>Klik untuk pilih file atau seret file ke sini</p>
-            <input type="file" id="file-input" multiple style="display: none;">
+        <span class="label">Pilih File untuk Dikirim:</span>
+        
+        <!-- Dua tombol native label agar Android memunculkan File Manager & Galeri -->
+        <div class="picker-buttons">
+            <label for="file-all-input" class="file-btn">
+                📁 File Manager
+            </label>
+            <label for="file-media-input" class="file-btn btn-secondary">
+                🖼️ Galeri / Media
+            </label>
+        </div>
+
+        <!-- Input 1: Semua File (Memicu File Manager / Dokumen / APK / ZIP di Android) -->
+        <input type="file" id="file-all-input" class="sr-only-input" multiple accept="*/*">
+        
+        <!-- Input 2: Khusus Foto & Video (Memicu Galeri Android secara langsung) -->
+        <input type="file" id="file-media-input" class="sr-only-input" multiple accept="image/*,video/*,audio/*">
+
+        <div class="drop-zone" id="drop-zone">
+            Atau seret & lepas (drag & drop) file di sini (Laptop)
         </div>
 
         <div class="progress-container" id="progress-container">
             <div style="display: flex; justify-content: space-between; font-size: 0.8rem;">
                 <span id="transfer-label">Mengirim...</span>
-                <span id="transfer-percent">0%</span>
+                <span id="transfer-speed">0 MB/s (0%)</span>
             </div>
             <div class="progress-bar-bg">
                 <div class="progress-bar-fill" id="progress-fill"></div>
@@ -285,20 +328,19 @@
     }
 
     const myShortId = generateShortId();
-    const topicPrefix = 'pajrul-drop-ws-2026/';
+    const baseTopic = 'pajrul-fastdrop-2026/' + myShortId;
     let targetPeerId = null;
 
-    // Ukuran potongan 128KB (Aman & cepat melewati WebSocket WSS)
-    const CHUNK_SIZE = 128 * 1024;
+    // 256 KB binary chunk (jauh lebih cepat daripada Base64 128KB)
+    const CHUNK_SIZE = 256 * 1024;
 
     const statusDot = document.getElementById('status-dot');
     const statusText = document.getElementById('status-text');
     const myIdEl = document.getElementById('my-id');
     const transferBox = document.getElementById('transfer-box');
 
-    // Hubungkan ke EMQX Public WSS Broker (Port 8084 TLS - selalu tembus hotspot)
     const client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
-        clientId: 'client-' + myShortId + '-' + Math.random().toString(16).substr(2, 4),
+        clientId: 'fast-' + myShortId + '-' + Math.random().toString(16).substr(2, 4),
         clean: true,
         reconnectPeriod: 2000
     });
@@ -307,69 +349,75 @@
         myIdEl.textContent = myShortId;
         statusDot.className = 'dot online';
         statusText.textContent = 'Siap. Masukkan ID lawan lalu klik Hubungkan.';
-        log('Terhubung ke server relay dengan ID: ' + myShortId);
+        log('Online dengan ID: ' + myShortId);
 
-        // Dengarkan pesan yang ditujukan ke ID perangkat ini
-        client.subscribe(topicPrefix + myShortId, { qos: 1 });
+        // Subscribe topic kontrol (JSON) dan topic data biner (raw)
+        client.subscribe(baseTopic + '/ctrl', { qos: 1 });
+        client.subscribe(baseTopic + '/bin', { qos: 0 });
     });
 
     client.on('error', (err) => {
-        log('Error koneksi: ' + err.message);
+        log('Error: ' + err.message);
     });
 
-    // Penampung data file masuk
+    // Penampung penerimaan biner
     let incomingMeta = null;
-    let receivedChunks = [];
-    let receivedCount = 0;
+    let receivedBuffers = [];
+    let receivedBytes = 0;
+    let receiveStartTime = 0;
 
     client.on('message', (topic, payload) => {
-        try {
-            const msg = JSON.parse(payload.toString());
+        // Jalur Kontrol (JSON)
+        if (topic.endsWith('/ctrl')) {
+            try {
+                const msg = JSON.parse(payload.toString());
 
-            // 1. Handshake Permintaan Koneksi
-            if (msg.type === 'ping-connect') {
-                targetPeerId = msg.from;
-                unlockTransferUI(targetPeerId);
-                log('Perangkat ' + targetPeerId + ' terhubung!');
-                // Balas konfirmasi ke pengirim
-                sendPayload(targetPeerId, { type: 'pong-ack', from: myShortId });
-            }
-            // 2. Balasan Konfirmasi Koneksi
-            else if (msg.type === 'pong-ack') {
-                targetPeerId = msg.from;
-                unlockTransferUI(targetPeerId);
-                log('Koneksi dikonfirmasi oleh ' + targetPeerId);
-            }
-            // 3. Metadata File Masuk
-            else if (msg.type === 'file-meta') {
-                incomingMeta = msg;
-                receivedChunks = new Array(msg.totalChunks);
-                receivedCount = 0;
-                log('Menerima file: ' + msg.name);
-                showProgress(`Menerima: ${msg.name}`, 0);
-            }
-            // 4. Potongan File (Base64)
-            else if (msg.type === 'file-chunk') {
-                if (!incomingMeta) return;
-                receivedChunks[msg.index] = msg.data;
-                receivedCount++;
-
-                const percent = Math.round((receivedCount / incomingMeta.totalChunks) * 100);
-                showProgress(`Menerima: ${incomingMeta.name}`, percent);
-
-                if (receivedCount === incomingMeta.totalChunks) {
-                    const fullBase64 = receivedChunks.join('');
-                    const blob = base64ToBlob(fullBase64, incomingMeta.fileType);
-                    const url = URL.createObjectURL(blob);
-                    addFileToList(incomingMeta.name, url, incomingMeta.size, true);
-                    hideProgress();
-                    log('Selesai menerima: ' + incomingMeta.name);
-                    incomingMeta = null;
-                    receivedChunks = [];
+                if (msg.type === 'ping-connect') {
+                    targetPeerId = msg.from;
+                    unlockTransferUI(targetPeerId);
+                    log('Terhubung dengan ' + targetPeerId);
+                    sendControl(targetPeerId, { type: 'pong-ack', from: myShortId });
                 }
+                else if (msg.type === 'pong-ack') {
+                    targetPeerId = msg.from;
+                    unlockTransferUI(targetPeerId);
+                    log('Koneksi dikonfirmasi oleh ' + targetPeerId);
+                }
+                else if (msg.type === 'file-meta') {
+                    incomingMeta = msg;
+                    receivedBuffers = [];
+                    receivedBytes = 0;
+                    receiveStartTime = performance.now();
+                    log('Menerima: ' + msg.name);
+                    showProgress(`Menerima: ${msg.name}`, 0, 0);
+                }
+            } catch (e) {
+                log('Gagal baca kontrol: ' + e.message);
             }
-        } catch (e) {
-            log('Gagal memproses paket: ' + e.message);
+        }
+        // Jalur Data Biner Murni (Tanpa overhead Base64)
+        else if (topic.endsWith('/bin')) {
+            if (!incomingMeta) return;
+
+            // payload di MQTT.js browser adalah Uint8Array
+            receivedBuffers.push(payload);
+            receivedBytes += payload.byteLength;
+
+            const elapsedSec = (performance.now() - receiveStartTime) / 1000;
+            const speedMBps = elapsedSec > 0 ? (receivedBytes / (1024 * 1024)) / elapsedSec : 0;
+            const percent = Math.min(100, Math.round((receivedBytes / incomingMeta.size) * 100));
+
+            showProgress(`Menerima: ${incomingMeta.name}`, percent, speedMBps);
+
+            if (receivedBytes >= incomingMeta.size) {
+                const blob = new Blob(receivedBuffers, { type: incomingMeta.fileType });
+                const url = URL.createObjectURL(blob);
+                addFileToList(incomingMeta.name, url, incomingMeta.size, true);
+                hideProgress();
+                log(`Selesai (${speedMBps.toFixed(2)} MB/s): ${incomingMeta.name}`);
+                incomingMeta = null;
+                receivedBuffers = [];
+            }
         }
     });
 
@@ -379,87 +427,75 @@
         if (inputId === myShortId) return alert('Tidak bisa terhubung ke ID sendiri!');
 
         statusText.textContent = 'Menghubungkan ke ' + inputId + '...';
-        log('Mengirim sinyal hubung ke: ' + inputId);
-        sendPayload(inputId, { type: 'ping-connect', from: myShortId });
+        log('Menghubungi: ' + inputId);
+        sendControl(inputId, { type: 'ping-connect', from: myShortId });
     }
 
     function unlockTransferUI(peerId) {
         statusDot.className = 'dot connected';
-        statusText.textContent = 'Terhubung dengan ' + peerId + ' (Siap Kirim/Terima)';
+        statusText.textContent = 'Terhubung dengan ' + peerId + ' (Mode Cepat Aktif)';
         transferBox.style.opacity = '1';
         transferBox.style.pointerEvents = 'auto';
     }
 
-    function sendPayload(destId, obj) {
-        client.publish(topicPrefix + destId, JSON.stringify(obj), { qos: 1 });
+    function sendControl(destId, obj) {
+        client.publish('pajrul-fastdrop-2026/' + destId + '/ctrl', JSON.stringify(obj), { qos: 1 });
     }
 
-    // Proses Kirim File
+    // Kirim File Biner Berkecepatan Tinggi
     async function sendFiles(files) {
         if (!targetPeerId) return alert('Belum terhubung ke perangkat tujuan!');
 
-        for (const file of files) {
-            log('Mempersiapkan file: ' + file.name);
-            const base64Data = await fileToBase64(file);
-            const totalChunks = Math.ceil(base64Data.length / CHUNK_SIZE);
+        const binTopic = 'pajrul-fastdrop-2026/' + targetPeerId + '/bin';
 
-            // Kirim info file
-            sendPayload(targetPeerId, {
+        for (const file of files) {
+            log('Mengirim: ' + file.name);
+            sendControl(targetPeerId, {
                 type: 'file-meta',
                 name: file.name,
                 size: file.size,
-                fileType: file.type || 'application/octet-stream',
-                totalChunks: totalChunks
+                fileType: file.type || 'application/octet-stream'
             });
 
-            showProgress(`Mengirim: ${file.name}`, 0);
+            // Beri jeda 100ms agar metadata tiba lebih dulu sebelum chunk pertama
+            await new Promise(r => setTimeout(r, 100));
 
-            for (let i = 0; i < totalChunks; i++) {
-                const chunk = base64Data.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-                sendPayload(targetPeerId, {
-                    type: 'file-chunk',
-                    index: i,
-                    data: chunk
-                });
+            const startTime = performance.now();
+            let offset = 0;
 
-                const percent = Math.round(((i + 1) / totalChunks) * 100);
-                showProgress(`Mengirim: ${file.name}`, percent);
+            showProgress(`Mengirim: ${file.name}`, 0, 0);
 
-                // Jeda singkat 35ms agar broker tidak terkena rate-limit
-                await new Promise(r => setTimeout(r, 35));
+            while (offset < file.size) {
+                const slice = file.slice(offset, offset + CHUNK_SIZE);
+                const arrayBuffer = await slice.arrayBuffer();
+                const uint8View = new Uint8Array(arrayBuffer);
+
+                // Tunggu jika antrean socket browser penuh (> 1MB) agar tidak drop
+                while (client.stream && client.stream.socket && client.stream.socket.bufferedAmount > 1024 * 1024) {
+                    await new Promise(r => setTimeout(r, 5));
+                }
+
+                // Kirim binary langsung dengan QoS 0 (tanpa nunggu ACK)
+                client.publish(binTopic, uint8View, { qos: 0 });
+                offset += uint8View.byteLength;
+
+                const elapsedSec = (performance.now() - startTime) / 1000;
+                const speedMBps = elapsedSec > 0 ? (offset / (1024 * 1024)) / elapsedSec : 0;
+                const percent = Math.min(100, Math.round((offset / file.size) * 100));
+
+                showProgress(`Mengirim: ${file.name}`, percent, speedMBps);
+
+                // Yield singkat ke UI thread agar browser tidak freeze
+                await new Promise(r => setTimeout(r, 2));
             }
+
+            const totalSec = (performance.now() - startTime) / 1000;
+            const avgSpeed = totalSec > 0 ? (file.size / (1024 * 1024)) / totalSec : 0;
 
             addFileToList(file.name, null, file.size, false);
             hideProgress();
-            log('Selesai mengirim: ' + file.name);
+            log(`Terkirim (${avgSpeed.toFixed(2)} MB/s): ${file.name}`);
         }
-    }
-
-    // Konversi File <-> Base64
-    function fileToBase64(file) {
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => {
-                const result = reader.result.split(',')[1];
-                resolve(result);
-            };
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-        });
-    }
-
-    function base64ToBlob(base64, mimeType) {
-        const byteCharacters = atob(base64);
-        const byteArrays = [];
-        for (let offset = 0; offset < byteCharacters.length; offset += 512) {
-            const slice = byteCharacters.slice(offset, offset + 512);
-            const byteNumbers = new Array(slice.length);
-            for (let i = 0; i < slice.length; i++) {
-                byteNumbers[i] = slice.charCodeAt(i);
-            }
-            byteArrays.push(new Uint8Array(byteNumbers));
-        }
-        return new Blob(byteArrays, { type: mimeType });
     }
 
     // UI Helpers
@@ -468,11 +504,11 @@
         alert('ID ' + myShortId + ' disalin!');
     }
 
-    function showProgress(label, percent) {
+    function showProgress(label, percent, speedMBps) {
         const container = document.getElementById('progress-container');
         container.style.display = 'block';
         document.getElementById('transfer-label').textContent = label;
-        document.getElementById('transfer-percent').textContent = percent + '%';
+        document.getElementById('transfer-speed').textContent = `${speedMBps.toFixed(1)} MB/s (${percent}%)`;
         document.getElementById('progress-fill').style.width = percent + '%';
     }
 
@@ -513,14 +549,22 @@
         list.prepend(item);
     }
 
-    // Event Listener Input & Drag-Drop
-    const fileInput = document.getElementById('file-input');
+    // Listener untuk kedua tombol (File Manager & Galeri)
+    const fileAllInput = document.getElementById('file-all-input');
+    const fileMediaInput = document.getElementById('file-media-input');
     const dropZone = document.getElementById('drop-zone');
 
-    fileInput.addEventListener('change', (e) => {
+    fileAllInput.addEventListener('change', (e) => {
         if (e.target.files.length > 0) {
             sendFiles(e.target.files);
-            fileInput.value = '';
+            fileAllInput.value = '';
+        }
+    });
+
+    fileMediaInput.addEventListener('change', (e) => {
+        if (e.target.files.length > 0) {
+            sendFiles(e.target.files);
+            fileMediaInput.value = '';
         }
     });
 
