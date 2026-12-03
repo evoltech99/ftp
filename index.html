@@ -31,42 +31,42 @@
             justify-content: center;
             align-items: center;
             min-height: 100vh;
-            padding: 20px;
+            padding: 16px;
         }
 
         .container {
             background-color: var(--card);
             border: 1px solid var(--border);
             border-radius: 16px;
-            padding: 24px;
+            padding: 20px;
             width: 100%;
             max-width: 480px;
             box-shadow: 0 10px 25px rgba(0,0,0,0.5);
         }
 
         h1 {
-            font-size: 1.4rem;
+            font-size: 1.35rem;
             text-align: center;
-            margin-bottom: 6px;
+            margin-bottom: 4px;
         }
 
         .subtitle {
             text-align: center;
             color: var(--muted);
-            font-size: 0.85rem;
-            margin-bottom: 24px;
+            font-size: 0.82rem;
+            margin-bottom: 20px;
         }
 
         .box {
             background: rgba(15, 23, 42, 0.6);
             border: 1px solid var(--border);
             border-radius: 12px;
-            padding: 16px;
-            margin-bottom: 16px;
+            padding: 14px;
+            margin-bottom: 14px;
         }
 
         .label {
-            font-size: 0.8rem;
+            font-size: 0.78rem;
             color: var(--muted);
             margin-bottom: 6px;
             display: block;
@@ -90,33 +90,20 @@
             background-color: var(--primary);
             color: white;
             border: none;
-            padding: 10px 16px;
+            padding: 10px 14px;
             border-radius: 8px;
             font-weight: 600;
             cursor: pointer;
-            transition: background 0.2s;
-            font-size: 0.9rem;
+            font-size: 0.88rem;
         }
 
-        button:hover {
-            background-color: var(--primary-hover);
-        }
-
-        button:disabled {
-            background-color: var(--border);
-            cursor: not-allowed;
-            color: var(--muted);
-        }
+        button:hover { background-color: var(--primary-hover); }
 
         .btn-outline {
             background: transparent;
             border: 1px solid var(--border);
             padding: 6px 12px;
             font-size: 0.8rem;
-        }
-
-        .btn-outline:hover {
-            background: var(--border);
         }
 
         .connect-row {
@@ -129,23 +116,18 @@
             background: var(--bg);
             border: 1px solid var(--border);
             color: var(--text);
-            padding: 10px 14px;
+            padding: 10px 12px;
             border-radius: 8px;
             font-size: 1rem;
             text-transform: uppercase;
             letter-spacing: 1px;
         }
 
-        input[type="text"]:focus {
-            outline: none;
-            border-color: var(--primary);
-        }
-
         .status {
             display: flex;
             align-items: center;
             gap: 8px;
-            font-size: 0.85rem;
+            font-size: 0.82rem;
             margin-top: 10px;
             color: var(--muted);
         }
@@ -164,11 +146,10 @@
         .drop-zone {
             border: 2px dashed var(--border);
             border-radius: 12px;
-            padding: 28px 16px;
+            padding: 24px 14px;
             text-align: center;
             cursor: pointer;
-            transition: border-color 0.2s, background 0.2s;
-            margin-top: 12px;
+            margin-top: 10px;
         }
 
         .drop-zone:hover, .drop-zone.dragover {
@@ -178,11 +159,11 @@
 
         .drop-zone p {
             color: var(--muted);
-            font-size: 0.9rem;
+            font-size: 0.88rem;
         }
 
         .progress-container {
-            margin-top: 16px;
+            margin-top: 14px;
             display: none;
         }
 
@@ -203,7 +184,7 @@
         }
 
         .file-list {
-            margin-top: 16px;
+            margin-top: 14px;
             display: flex;
             flex-direction: column;
             gap: 8px;
@@ -216,19 +197,23 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            font-size: 0.85rem;
+            font-size: 0.82rem;
             gap: 8px;
         }
 
-        .file-item span {
-            word-break: break-all;
-        }
+        .file-item span { word-break: break-all; }
+        .file-item a { color: var(--success); text-decoration: none; font-weight: 600; }
 
-        .file-item a {
-            color: var(--success);
-            text-decoration: none;
-            font-weight: 600;
-            white-space: nowrap;
+        .debug-log {
+            background: #090d16;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 8px;
+            font-family: monospace;
+            font-size: 0.72rem;
+            color: #64748b;
+            max-height: 90px;
+            overflow-y: auto;
         }
     </style>
 </head>
@@ -236,9 +221,8 @@
 
 <div class="container">
     <h1>⚡ Local P2P Drop</h1>
-    <p class="subtitle">Transfer file langsung via Wi-Fi / Hotspot tanpa kuota upload</p>
+    <p class="subtitle">Transfer file antar HP & Laptop via WebRTC</p>
 
-    <!-- ID Perangkat Sendiri -->
     <div class="box">
         <span class="label">ID Perangkat Ini:</span>
         <div class="my-id-row">
@@ -247,20 +231,18 @@
         </div>
         <div class="status">
             <div class="dot" id="status-dot"></div>
-            <span id="status-text">Menghubungkan ke signaling server...</span>
+            <span id="status-text">Menghubungkan ke server...</span>
         </div>
     </div>
 
-    <!-- Koneksi ke Perangkat Lawan -->
     <div class="box">
-        <span class="label">Hubungkan ke Perangkat Tujuan (HP / Laptop):</span>
+        <span class="label">Hubungkan ke Perangkat Tujuan:</span>
         <div class="connect-row">
-            <input type="text" id="peer-id-input" placeholder="Masukkan 4 Digit ID" maxlength="6">
+            <input type="text" id="peer-id-input" placeholder="4 Digit ID" maxlength="6">
             <button id="connect-btn" onclick="connectToPeer()">Hubungkan</button>
         </div>
     </div>
 
-    <!-- Area Kirim File -->
     <div class="box" id="transfer-box" style="opacity: 0.5; pointer-events: none;">
         <span class="label">Kirim File:</span>
         <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
@@ -280,9 +262,18 @@
 
         <div class="file-list" id="file-list"></div>
     </div>
+
+    <div class="debug-log" id="debug-log">Log sistem: Menunggu inisialisasi...</div>
 </div>
 
 <script>
+    function log(msg) {
+        const el = document.getElementById('debug-log');
+        const time = new Date().toLocaleTimeString('id-ID', { hour12: false });
+        el.innerHTML += `<br>[${time}] ${msg}`;
+        el.scrollTop = el.scrollHeight;
+    }
+
     function generateShortId() {
         const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
         let id = '';
@@ -293,21 +284,35 @@
     }
 
     const myShortId = generateShortId();
-    const peerPrefix = 'pajrul-drop-'; 
+    const peerPrefix = 'pajruldrop2026-';
 
+    // Menggunakan STUN + TURN Server agar bisa menembus Hotspot HP / Symmetric NAT
     const peer = new Peer(peerPrefix + myShortId, {
-        debug: 2,
+        debug: 1,
         config: {
             iceServers: [
                 { urls: 'stun:stun.l.google.com:19302' },
                 { urls: 'stun:stun1.l.google.com:19302' },
-                { urls: 'stun:stun2.l.google.com:19302' }
+                {
+                    urls: 'turn:openrelay.metered.ca:80',
+                    username: 'openrelayproject',
+                    credential: 'openrelayproject'
+                },
+                {
+                    urls: 'turn:openrelay.metered.ca:443',
+                    username: 'openrelayproject',
+                    credential: 'openrelayproject'
+                },
+                {
+                    urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+                    username: 'openrelayproject',
+                    credential: 'openrelayproject'
+                }
             ]
         }
     });
 
     let conn = null;
-    let connectTimeout = null;
     const CHUNK_SIZE = 32 * 1024;
 
     const statusDot = document.getElementById('status-dot');
@@ -319,19 +324,25 @@
         myIdEl.textContent = myShortId;
         statusDot.className = 'dot online';
         statusText.textContent = 'Siap. Masukkan ID lawan lalu klik Hubungkan.';
+        log('Terdaftar di signaling server dengan ID: ' + myShortId);
+    });
+
+    peer.on('disconnected', () => {
+        log('Terputus dari signaling server, mencoba menyambung ulang...');
+        peer.reconnect();
     });
 
     peer.on('error', (err) => {
-        clearTimeout(connectTimeout);
-        console.error(err);
+        log('ERROR: ' + err.type + ' - ' + err.message);
         if (err.type === 'peer-unavailable') {
-            statusText.textContent = 'Gagal: ID tidak ditemukan (cek huruf/angka atau refresh).';
+            statusText.textContent = 'ID tidak ditemukan. Pastikan web terbuka di kedua layar.';
         } else {
-            statusText.textContent = 'Error jaringan: ' + err.type;
+            statusText.textContent = 'Error: ' + err.type;
         }
     });
 
     peer.on('connection', (incomingConn) => {
+        log('Permintaan koneksi masuk dari: ' + incomingConn.peer.replace(peerPrefix, ''));
         if (conn && conn.open) {
             incomingConn.close();
             return;
@@ -345,35 +356,35 @@
         if (!targetId) return alert('Masukkan ID tujuan terlebih dahulu!');
         if (targetId === myShortId) return alert('Tidak bisa terhubung ke ID sendiri!');
 
-        if (conn) {
-            conn.close();
-        }
+        if (conn) conn.close();
 
         statusText.textContent = 'Menghubungkan ke ' + targetId + '...';
-        
-        conn = peer.connect(peerPrefix + targetId, {
-            reliable: true,
-            serialization: 'binary'
-        });
+        log('Mencoba menghubungi ID: ' + targetId);
 
-        clearTimeout(connectTimeout);
-        connectTimeout = setTimeout(() => {
-            if (!conn || !conn.open) {
-                statusText.textContent = 'Timeout! Coba hubungkan dari arah sebaliknya (HP ke Laptop).';
-            }
-        }, 10000);
-
+        // Gunakan default serialization (binarypack) agar metadata & file biner sama-sama terkirim
+        conn = peer.connect(peerPrefix + targetId, { reliable: true });
         setupConnection();
     }
 
     function setupConnection() {
+        // Pantau status ICE WebRTC secara langsung
+        if (conn.peerConnection) {
+            conn.peerConnection.oniceconnectionstatechange = () => {
+                const state = conn.peerConnection.iceConnectionState;
+                log('Status jalur WebRTC (ICE): ' + state);
+                if (state === 'failed') {
+                    statusText.textContent = 'Jalur diblokir hotspot. Coba hubungkan dari HP ke Laptop.';
+                }
+            };
+        }
+
         conn.on('open', () => {
-            clearTimeout(connectTimeout);
             const remoteShortId = conn.peer.replace(peerPrefix, '');
             statusDot.className = 'dot connected';
-            statusText.textContent = 'Terhubung dengan ' + remoteShortId + ' (P2P Aktif)';
+            statusText.textContent = 'Terhubung dengan ' + remoteShortId + ' (Siap Transfer)';
             transferBox.style.opacity = '1';
             transferBox.style.pointerEvents = 'auto';
+            log('BERHASIL TERHUBUNG dengan ' + remoteShortId);
         });
 
         conn.on('close', () => {
@@ -381,12 +392,12 @@
             statusText.textContent = 'Koneksi terputus.';
             transferBox.style.opacity = '0.5';
             transferBox.style.pointerEvents = 'none';
+            log('Koneksi ditutup.');
             conn = null;
         });
 
         conn.on('error', (err) => {
-            clearTimeout(connectTimeout);
-            statusText.textContent = 'Koneksi error: ' + err;
+            log('Koneksi error: ' + err);
         });
 
         let incomingFileInfo = null;
@@ -398,12 +409,14 @@
                 incomingFileInfo = data;
                 receivedBuffers = [];
                 receivedBytes = 0;
+                log('Mulai menerima file: ' + data.name);
                 showProgress(`Menerima: ${data.name}`, 0);
             } 
-            else if (data instanceof ArrayBuffer || data instanceof Uint8Array) {
+            else if (data instanceof ArrayBuffer || data instanceof Uint8Array || (data && data.buffer)) {
                 if (!incomingFileInfo) return;
-                receivedBuffers.push(data);
-                receivedBytes += data.byteLength;
+                const chunk = data instanceof ArrayBuffer ? data : data.buffer || data;
+                receivedBuffers.push(chunk);
+                receivedBytes += chunk.byteLength;
                 const percent = Math.round((receivedBytes / incomingFileInfo.size) * 100);
                 showProgress(`Menerima: ${incomingFileInfo.name}`, percent);
 
@@ -412,6 +425,7 @@
                     const url = URL.createObjectURL(blob);
                     addFileToList(incomingFileInfo.name, url, incomingFileInfo.size, true);
                     hideProgress();
+                    log('Selesai menerima: ' + incomingFileInfo.name);
                     incomingFileInfo = null;
                     receivedBuffers = [];
                 }
@@ -423,6 +437,7 @@
         if (!conn || !conn.open) return alert('Belum terhubung ke perangkat lain!');
 
         for (const file of files) {
+            log('Mengirim file: ' + file.name);
             conn.send({
                 type: 'file-meta',
                 name: file.name,
@@ -450,6 +465,7 @@
 
             addFileToList(file.name, null, file.size, false);
             hideProgress();
+            log('Selesai mengirim: ' + file.name);
         }
     }
 
