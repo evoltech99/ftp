@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Instant File Drop (100% Sync)</title>
+    <title>Instant File Drop</title>
     <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
     <style>
         :root {
@@ -15,6 +15,7 @@
             --muted: #94a3b8;
             --border: #334155;
             --success: #10b981;
+            --warn: #f59e0b;
         }
 
         * {
@@ -111,13 +112,8 @@
             font-size: 0.8rem;
         }
 
-        .btn-secondary {
-            background-color: #334155;
-        }
-
-        .btn-secondary:hover {
-            background-color: #475569;
-        }
+        .btn-secondary { background-color: #334155; }
+        .btn-secondary:hover { background-color: #475569; }
 
         .connect-row {
             display: flex;
@@ -155,6 +151,20 @@
 
         .dot.online { background-color: #eab308; }
         .dot.connected { background-color: var(--success); }
+
+        .badge {
+            display: inline-block;
+            font-size: 0.72rem;
+            padding: 2px 8px;
+            border-radius: 99px;
+            margin-top: 8px;
+            font-weight: 600;
+            background: #334155;
+            color: var(--text);
+        }
+
+        .badge.local { background: rgba(16, 185, 129, 0.2); color: var(--success); border: 1px solid var(--success); }
+        .badge.relay { background: rgba(245, 158, 11, 0.2); color: var(--warn); border: 1px solid var(--warn); }
 
         .picker-buttons {
             display: grid;
@@ -207,7 +217,7 @@
             height: 100%;
             width: 0%;
             background: var(--success);
-            transition: width 0.1s linear;
+            transition: width 0.08s linear;
         }
 
         .file-list {
@@ -248,7 +258,7 @@
 
 <div class="container">
     <h1>⚡ Instant File Drop</h1>
-    <p class="subtitle">Transfer Sinkron 1:1 (Windowed ACK + Auto-Retry)</p>
+    <p class="subtitle">Auto-Lokal Wi-Fi P2P + Cloud Relay Fallback</p>
 
     <div class="box">
         <span class="label">ID Perangkat Ini:</span>
@@ -260,6 +270,7 @@
             <div class="dot" id="status-dot"></div>
             <span id="status-text">Menghubungkan ke server...</span>
         </div>
+        <div id="mode-badge" class="badge" style="display:none;"></div>
     </div>
 
     <div class="box">
@@ -274,12 +285,8 @@
         <span class="label">Pilih File untuk Dikirim:</span>
         
         <div class="picker-buttons">
-            <label for="file-manager-input" class="file-btn">
-                📂 File Manager
-            </label>
-            <label for="file-album-input" class="file-btn btn-secondary">
-                🖼️ Galeri / Album
-            </label>
+            <label for="file-manager-input" class="file-btn">📂 File Manager</label>
+            <label for="file-album-input" class="file-btn btn-secondary">🖼️ Galeri / Album</label>
         </div>
 
         <input type="file" id="file-manager-input" class="sr-only-input" multiple 
@@ -326,20 +333,23 @@
     }
 
     const myShortId = generateShortId();
-    const baseTopic = 'pajrul-ackdrop-2026/' + myShortId;
+    const baseTopic = 'pajrul-hybrid-2026/' + myShortId;
     let targetPeerId = null;
 
-    // 48 KB per chunk + Window 4 chunk = 192 KB per siklus ACK (anti-banjir broker & sinkron 100%)
-    const CHUNK_SIZE = 48 * 1024;
-    const WINDOW_SIZE = 4;
+    // WebRTC P2P Lokal
+    let rtcPeer = null;
+    let dataChannel = null;
+    let useLocalP2P = false;
 
     const statusDot = document.getElementById('status-dot');
     const statusText = document.getElementById('status-text');
+    const modeBadge = document.getElementById('mode-badge');
     const myIdEl = document.getElementById('my-id');
     const transferBox = document.getElementById('transfer-box');
 
+    // Signaling & Fallback Relay via EMQX WSS
     const client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
-        clientId: 'ack-' + myShortId + '-' + Math.random().toString(16).substr(2, 4),
+        clientId: 'hyb-' + myShortId + '-' + Math.random().toString(16).substr(2, 4),
         clean: true,
         reconnectPeriod: 2000
     });
@@ -354,129 +364,166 @@
         client.subscribe(baseTopic + '/bin', { qos: 0 });
     });
 
-    client.on('error', (err) => {
-        log('Error: ' + err.message);
-    });
+    function sendSignal(destId, obj) {
+        client.publish('pajrul-hybrid-2026/' + destId + '/ctrl', JSON.stringify(obj), { qos: 1 });
+    }
 
-    // State Penerima
+    // Inisialisasi WebRTC P2P (Mencoba jalur langsung IP Lokal Wi-Fi Hotspot terlebih dahulu)
+    function setupWebRTC(isInitiator, peerId) {
+        if (rtcPeer) rtcPeer.close();
+        rtcPeer = new RTCPeerConnection({
+            iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+        });
+
+        rtcPeer.onicecandidate = (e) => {
+            if (e.candidate) {
+                sendSignal(peerId, { type: 'ice', candidate: e.candidate, from: myShortId });
+            }
+        };
+
+        rtcPeer.onconnectionstatechange = () => {
+            log('Status P2P Lokal: ' + rtcPeer.connectionState);
+            if (rtcPeer.connectionState === 'connected') {
+                useLocalP2P = true;
+                setModeBadge('local', '⚡ Jalur Lokal Wi-Fi P2P (Full Speed)');
+            } else if (rtcPeer.connectionState === 'failed' || rtcPeer.connectionState === 'disconnected') {
+                if (useLocalP2P) {
+                    useLocalP2P = false;
+                    setModeBadge('relay', '🌐 Jalur Cloud Relay (Sinkron)');
+                }
+            }
+        };
+
+        if (isInitiator) {
+            dataChannel = rtcPeer.createDataChannel('file-transfer', { ordered: true });
+            bindDataChannel(dataChannel);
+            rtcPeer.createOffer().then(offer => {
+                rtcPeer.setLocalDescription(offer);
+                sendSignal(peerId, { type: 'offer', sdp: offer, from: myShortId });
+            });
+        } else {
+            rtcPeer.ondatachannel = (e) => {
+                dataChannel = e.channel;
+                bindDataChannel(dataChannel);
+            };
+        }
+    }
+
+    function bindDataChannel(dc) {
+        dc.binaryType = 'arraybuffer';
+        dc.onopen = () => {
+            useLocalP2P = true;
+            setModeBadge('local', '⚡ Jalur Lokal Wi-Fi P2P (Full Speed)');
+            log('Jalur langsung Wi-Fi Hotspot terbuka!');
+        };
+        dc.onmessage = (e) => {
+            if (typeof e.data === 'string') {
+                handleControlMessage(JSON.parse(e.data));
+            } else {
+                handleBinaryChunk(new Uint8Array(e.data));
+            }
+        };
+    }
+
+    function setModeBadge(type, text) {
+        modeBadge.style.display = 'inline-block';
+        modeBadge.className = 'badge ' + type;
+        modeBadge.textContent = text;
+    }
+
+    // Penerimaan File (Berlaku untuk WebRTC Lokal maupun Relay)
     let incomingMeta = null;
-    let chunkMap = new Map();
+    let receivedBuffers = [];
     let receivedBytes = 0;
     let receiveStartTime = 0;
+    let receiverDoneAck = false;
 
-    // State Sinkronisasi Pengirim (Menunggu ACK dari Penerima)
-    let ackedChunks = new Set();
-    let metaAcked = false;
-    let fileDoneAcked = false;
-
-    function finalizeReceivedFile() {
-        if (!incomingMeta) return;
-        const totalChunks = incomingMeta.totalChunks;
-
-        const orderedBuffers = [];
-        for (let i = 0; i < totalChunks; i++) {
-            if (chunkMap.has(i)) {
-                orderedBuffers.push(chunkMap.get(i));
-            }
+    function handleControlMessage(msg) {
+        if (msg.type === 'ping-connect') {
+            targetPeerId = msg.from;
+            unlockTransferUI(targetPeerId);
+            setModeBadge('relay', '🌐 Terhubung (Mencoba jalur Wi-Fi lokal...)');
+            sendSignal(targetPeerId, { type: 'pong-ack', from: myShortId });
+            setupWebRTC(false, targetPeerId);
         }
+        else if (msg.type === 'pong-ack') {
+            targetPeerId = msg.from;
+            unlockTransferUI(targetPeerId);
+            setModeBadge('relay', '🌐 Terhubung (Mencoba jalur Wi-Fi lokal...)');
+            setupWebRTC(true, targetPeerId);
+        }
+        else if (msg.type === 'offer') {
+            targetPeerId = msg.from;
+            if (!rtcPeer) setupWebRTC(false, targetPeerId);
+            rtcPeer.setRemoteDescription(new RTCSessionDescription(msg.sdp)).then(() => {
+                return rtcPeer.createAnswer();
+            }).then(answer => {
+                rtcPeer.setLocalDescription(answer);
+                sendSignal(targetPeerId, { type: 'answer', sdp: answer, from: myShortId });
+            });
+        }
+        else if (msg.type === 'answer') {
+            rtcPeer.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        }
+        else if (msg.type === 'ice') {
+            if (rtcPeer) rtcPeer.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(() => {});
+        }
+        else if (msg.type === 'file-meta') {
+            incomingMeta = msg;
+            receivedBuffers = [];
+            receivedBytes = 0;
+            receiveStartTime = performance.now();
+            log('Menerima: ' + msg.name);
+            showProgress(`Menerima: ${msg.name}`, 0, 0);
+        }
+        else if (msg.type === 'file-received-ok') {
+            receiverDoneAck = true;
+        }
+    }
+
+    function handleBinaryChunk(uint8Chunk) {
+        if (!incomingMeta) return;
+        receivedBuffers.push(uint8Chunk);
+        receivedBytes += uint8Chunk.byteLength;
 
         const elapsedSec = (performance.now() - receiveStartTime) / 1000;
         const speedMBps = elapsedSec > 0 ? (receivedBytes / (1024 * 1024)) / elapsedSec : 0;
+        const percent = Math.min(100, Math.round((receivedBytes / incomingMeta.size) * 100));
 
-        const blob = new Blob(orderedBuffers, { type: incomingMeta.fileType });
-        const url = URL.createObjectURL(blob);
-        addFileToList(incomingMeta.name, url, receivedBytes, true);
-        hideProgress();
-        log(`Selesai diterima (${speedMBps.toFixed(2)} MB/s): ${incomingMeta.name}`);
+        showProgress(`Menerima: ${incomingMeta.name}`, percent, speedMBps);
 
-        if (targetPeerId) {
-            sendControl(targetPeerId, { type: 'file-complete-ack', fileId: incomingMeta.fileId });
+        if (receivedBytes >= incomingMeta.size) {
+            const blob = new Blob(receivedBuffers, { type: incomingMeta.fileType });
+            const url = URL.createObjectURL(blob);
+            addFileToList(incomingMeta.name, url, incomingMeta.size, true);
+            hideProgress();
+            log(`Selesai (${speedMBps.toFixed(2)} MB/s): ${incomingMeta.name}`);
+
+            // Beri tahu pengirim bahwa penerima sudah 100% selesai menerima
+            sendActiveControl({ type: 'file-received-ok' });
+
+            incomingMeta = null;
+            receivedBuffers = [];
         }
-
-        incomingMeta = null;
-        chunkMap.clear();
-        receivedBytes = 0;
     }
 
     client.on('message', (topic, payload) => {
         if (topic.endsWith('/ctrl')) {
             try {
-                const msg = JSON.parse(payload.toString());
-
-                if (msg.type === 'ping-connect') {
-                    targetPeerId = msg.from;
-                    unlockTransferUI(targetPeerId);
-                    log('Terhubung dengan ' + targetPeerId);
-                    sendControl(targetPeerId, { type: 'pong-ack', from: myShortId });
-                }
-                else if (msg.type === 'pong-ack') {
-                    targetPeerId = msg.from;
-                    unlockTransferUI(targetPeerId);
-                    log('Koneksi dikonfirmasi oleh ' + targetPeerId);
-                }
-                else if (msg.type === 'file-meta') {
-                    incomingMeta = msg;
-                    chunkMap.clear();
-                    receivedBytes = 0;
-                    receiveStartTime = performance.now();
-                    log(`Menerima: ${msg.name} (${msg.totalChunks} bagian)`);
-                    showProgress(`Menerima: ${msg.name}`, 0, 0);
-                    // Balas ACK bahwa penerima siap menerima bagian file
-                    sendControl(targetPeerId, { type: 'meta-ack', fileId: msg.fileId });
-                }
-                else if (msg.type === 'meta-ack') {
-                    metaAcked = true;
-                }
-                else if (msg.type === 'chunk-ack') {
-                    // Catat indeks chunk yang sudah dikonfirmasi diterima oleh lawan
-                    if (Array.isArray(msg.indices)) {
-                        msg.indices.forEach(idx => ackedChunks.add(idx));
-                    }
-                }
-                else if (msg.type === 'file-complete-ack') {
-                    fileDoneAcked = true;
-                }
-                else if (msg.type === 'req-missing') {
-                    // Penerima meminta ulang bagian tertentu yang tertinggal
-                    if (incomingMeta && chunkMap.size === incomingMeta.totalChunks) {
-                        finalizeReceivedFile();
-                    }
-                }
-            } catch (e) {
-                log('Gagal baca kontrol: ' + e.message);
-            }
-        }
-        else if (topic.endsWith('/bin')) {
-            if (!incomingMeta) return;
-
-            const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
-            const chunkIndex = view.getUint32(0, true);
-            const actualData = payload.subarray(4);
-
-            if (!chunkMap.has(chunkIndex)) {
-                chunkMap.set(chunkIndex, actualData);
-                receivedBytes += actualData.byteLength;
-            }
-
-            // Kirim konfirmasi balik (ACK) ke pengirim setiap kelipatan WINDOW_SIZE atau saat paket terakhir masuk
-            if (chunkMap.size % WINDOW_SIZE === 0 || chunkMap.size === incomingMeta.totalChunks) {
-                sendControl(targetPeerId, {
-                    type: 'chunk-ack',
-                    indices: Array.from(chunkMap.keys()).slice(-WINDOW_SIZE)
-                });
-            }
-
-            const elapsedSec = (performance.now() - receiveStartTime) / 1000;
-            const speedMBps = elapsedSec > 0 ? (receivedBytes / (1024 * 1024)) / elapsedSec : 0;
-            const percent = Math.min(100, Math.round((chunkMap.size / incomingMeta.totalChunks) * 100));
-
-            showProgress(`Menerima: ${incomingMeta.name}`, percent, speedMBps);
-
-            if (chunkMap.size === incomingMeta.totalChunks) {
-                finalizeReceivedFile();
-            }
+                handleControlMessage(JSON.parse(payload.toString()));
+            } catch (e) {}
+        } else if (topic.endsWith('/bin')) {
+            handleBinaryChunk(payload);
         }
     });
+
+    function sendActiveControl(obj) {
+        if (useLocalP2P && dataChannel && dataChannel.readyState === 'open') {
+            dataChannel.send(JSON.stringify(obj));
+        } else if (targetPeerId) {
+            sendSignal(targetPeerId, obj);
+        }
+    }
 
     function connectToPeer() {
         const inputId = document.getElementById('peer-id-input').value.trim().toUpperCase();
@@ -485,135 +532,79 @@
 
         statusText.textContent = 'Menghubungkan ke ' + inputId + '...';
         log('Menghubungi: ' + inputId);
-        sendControl(inputId, { type: 'ping-connect', from: myShortId });
+        sendSignal(inputId, { type: 'ping-connect', from: myShortId });
     }
 
     function unlockTransferUI(peerId) {
         statusDot.className = 'dot connected';
-        statusText.textContent = 'Terhubung dengan ' + peerId + ' (Sinkron 1:1 Aktif)';
+        statusText.textContent = 'Terhubung dengan ' + peerId;
         transferBox.style.opacity = '1';
         transferBox.style.pointerEvents = 'auto';
     }
 
-    function sendControl(destId, obj) {
-        client.publish('pajrul-ackdrop-2026/' + destId + '/ctrl', JSON.stringify(obj), { qos: 1 });
-    }
-
-    // Kirim File dengan Windowed ACK (Pengirim menunggu penerima sebelum lanjut window berikutnya)
+    // Kirim File (Otomatis pilih Jalur Lokal Wi-Fi P2P jika terbuka, atau Relay Sinkron jika diblokir hotspot)
     async function sendFiles(files) {
         if (!targetPeerId) return alert('Belum terhubung ke perangkat tujuan!');
 
-        const binTopic = 'pajrul-ackdrop-2026/' + targetPeerId + '/bin';
+        const isP2P = useLocalP2P && dataChannel && dataChannel.readyState === 'open';
+        const CHUNK_SIZE = isP2P ? 64 * 1024 : 32 * 1024;
+        const binTopic = 'pajrul-hybrid-2026/' + targetPeerId + '/bin';
 
         for (const file of files) {
-            const fileId = Date.now().toString();
-            const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
-            ackedChunks.clear();
-            metaAcked = false;
-            fileDoneAcked = false;
+            receiverDoneAck = false;
+            sendActiveControl({
+                type: 'file-meta',
+                name: file.name,
+                size: file.size,
+                fileType: file.type || 'application/octet-stream'
+            });
 
-            log(`Menunggu kesiapan penerima untuk: ${file.name}...`);
-            showProgress(`Menyiapkan: ${file.name}`, 0, 0);
-
-            // 1. Kirim metadata & tunggu penerima membalas meta-ack (retry tiap 1 detik)
-            let metaTries = 0;
-            while (!metaAcked && metaTries < 10) {
-                sendControl(targetPeerId, {
-                    type: 'file-meta',
-                    fileId: fileId,
-                    name: file.name,
-                    size: file.size,
-                    fileType: file.type || 'application/octet-stream',
-                    totalChunks: totalChunks
-                });
-                await new Promise(r => setTimeout(r, 300));
-                metaTries++;
-            }
-
-            if (!metaAcked) {
-                log('Gagal: Penerima tidak merespons metadata.');
-                hideProgress();
-                continue;
-            }
+            await new Promise(r => setTimeout(r, 100));
 
             const startTime = performance.now();
+            let offset = 0;
+            showProgress(`Mengirim: ${file.name}`, 0, 0);
 
-            // 2. Kirim per WINDOW_SIZE (4 chunk) dan tunggu konfirmasi penerima sebelum lanjut
-            for (let baseIdx = 0; baseIdx < totalChunks; baseIdx += WINDOW_SIZE) {
-                const windowEnd = Math.min(totalChunks, baseIdx + WINDOW_SIZE);
-                let retryCount = 0;
+            while (offset < file.size) {
+                const slice = file.slice(offset, offset + CHUNK_SIZE);
+                const buffer = await slice.arrayBuffer();
 
-                while (true) {
-                    // Kirim chunk yang belum di-ACK dalam window ini
-                    for (let i = baseIdx; i < windowEnd; i++) {
-                        if (ackedChunks.has(i)) continue;
-
-                        const start = i * CHUNK_SIZE;
-                        const end = Math.min(file.size, start + CHUNK_SIZE);
-                        const slice = file.slice(start, end);
-                        const rawBuffer = await slice.arrayBuffer();
-
-                        const packet = new Uint8Array(4 + rawBuffer.byteLength);
-                        new DataView(packet.buffer).setUint32(0, i, true);
-                        packet.set(new Uint8Array(rawBuffer), 4);
-
-                        client.publish(binTopic, packet, { qos: 0 });
+                if (isP2P) {
+                    // Backpressure WebRTC: jangan banjir buffer jika penerima belum selesai menulis
+                    while (dataChannel.bufferedAmount > 512 * 1024) {
+                        await new Promise(r => setTimeout(r, 5));
                     }
-
-                    // Tunggu maksimal 600ms sampai semua chunk di window ini di-ACK oleh penerima
-                    const waitStart = performance.now();
-                    while (performance.now() - waitStart < 600) {
-                        let allWindowAcked = true;
-                        for (let i = baseIdx; i < windowEnd; i++) {
-                            if (!ackedChunks.has(i)) {
-                                allWindowAcked = false;
-                                break;
-                            }
-                        }
-                        if (allWindowAcked) break;
+                    dataChannel.send(buffer);
+                } else {
+                    // Relay throttled agar tidak di-drop oleh broker internet
+                    while (client.stream && client.stream.socket && client.stream.socket.bufferedAmount > 64 * 1024) {
                         await new Promise(r => setTimeout(r, 15));
                     }
-
-                    // Cek apakah seluruh window sudah diterima PC
-                    let windowDone = true;
-                    for (let i = baseIdx; i < windowEnd; i++) {
-                        if (!ackedChunks.has(i)) {
-                            windowDone = false;
-                            break;
-                        }
-                    }
-
-                    if (windowDone) break;
-
-                    retryCount++;
-                    if (retryCount > 15) {
-                        log('Koneksi terputus saat mengirim bagian ke-' + baseIdx);
-                        break;
-                    }
+                    client.publish(binTopic, new Uint8Array(buffer), { qos: 0 });
+                    await new Promise(r => setTimeout(r, 25));
                 }
 
-                // Update progres sesuai jumlah bagian yang BENAR-BENAR sudah diterima oleh PC
-                const confirmedBytes = Math.min(file.size, ackedChunks.size * CHUNK_SIZE);
+                offset += buffer.byteLength;
                 const elapsedSec = (performance.now() - startTime) / 1000;
-                const speedMBps = elapsedSec > 0 ? (confirmedBytes / (1024 * 1024)) / elapsedSec : 0;
-                const percent = Math.min(100, Math.round((ackedChunks.size / totalChunks) * 100));
-
+                const speedMBps = elapsedSec > 0 ? (offset / (1024 * 1024)) / elapsedSec : 0;
+                const percent = Math.min(99, Math.round((offset / file.size) * 100));
                 showProgress(`Mengirim: ${file.name}`, percent, speedMBps);
             }
 
-            // Tunggu konfirmasi akhir dari penerima bahwa file sudah dirakit & diunduh
-            let endWait = 0;
-            while (!fileDoneAcked && endWait < 20) {
+            // Tunggu konfirmasi dari penerima bahwa 100% file sudah masuk sebelum status berubah menjadi Terkirim
+            let waitCount = 0;
+            while (!receiverDoneAck && waitCount < 300) {
                 await new Promise(r => setTimeout(r, 100));
-                endWait++;
+                waitCount++;
             }
 
             const totalSec = (performance.now() - startTime) / 1000;
             const avgSpeed = totalSec > 0 ? (file.size / (1024 * 1024)) / totalSec : 0;
 
+            showProgress(`Selesai: ${file.name}`, 100, avgSpeed);
             addFileToList(file.name, null, file.size, false);
             hideProgress();
-            log(`Terkirim & Terverifikasi (${avgSpeed.toFixed(2)} MB/s): ${file.name}`);
+            log(`Terkirim (${avgSpeed.toFixed(2)} MB/s): ${file.name}`);
         }
     }
 
