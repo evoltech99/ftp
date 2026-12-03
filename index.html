@@ -104,7 +104,6 @@
             line-height: 1.5;
         }
 
-        /* contain = tampil utuh sesuai proporsi asli HP (tidak di-zoom/terpotong) */
         #remote-video {
             position: fixed;
             inset: 0;
@@ -123,12 +122,12 @@
             transform: scaleX(-1);
         }
 
-        /* Kontrol melayang saat kursor diarahkan ke layar PC */
         .pc-hover-bar {
             position: fixed;
             top: 14px;
             right: 14px;
             display: none;
+            align-items: center;
             gap: 8px;
             opacity: 0;
             transition: opacity 0.2s;
@@ -139,15 +138,18 @@
             opacity: 1;
         }
 
-        .pc-pill-btn {
-            background: rgba(9, 9, 11, 0.8);
+        .pc-pill {
+            background: rgba(9, 9, 11, 0.85);
             color: var(--text);
             border: 1px solid var(--border);
             padding: 6px 12px;
             border-radius: 8px;
             font-size: 0.75rem;
-            cursor: pointer;
             backdrop-filter: blur(6px);
+        }
+
+        .pc-pill-btn {
+            cursor: pointer;
         }
 
         .unmute-btn {
@@ -299,14 +301,17 @@
                 <div id="qrcode"></div>
             </div>
             <div class="qr-desc">
-                Kamera dan mikrofon HP akan langsung tampil di layar ini.
+                Gunakan Hotspot HP atau Wi-Fi 5 GHz untuk latensi terendah.
             </div>
         </div>
 
-        <video id="remote-video" autoplay playsinline></video>
+        <!-- Video dan Audio dipisah agar video tidak tertahan buffer audio -->
+        <video id="remote-video" autoplay playsinline muted></video>
+        <audio id="remote-audio" autoplay></audio>
 
         <div class="pc-hover-bar" id="pc-hover-bar">
-            <button class="pc-pill-btn" id="btn-fit-toggle">Mode: Utuh (Fit)</button>
+            <span class="pc-pill" id="rx-stats">Delay: -- ms</span>
+            <button class="pc-pill pc-pill-btn" id="btn-fit-toggle">Mode: Utuh (Fit)</button>
         </div>
 
         <button class="unmute-btn" id="unmute-btn">Ketuk untuk mengaktifkan suara</button>
@@ -337,8 +342,9 @@
                     <option value="user">Kamera Depan</option>
                 </select>
                 <select id="res-select" class="select-pill" title="Resolusi">
-                    <option value="480">480p (Ultra Cepat)</option>
-                    <option value="720" selected>720p HD (Stabil)</option>
+                    <option value="360">360p (Zero Delay)</option>
+                    <option value="480" selected>480p (Cepat)</option>
+                    <option value="720">720p HD</option>
                     <option value="1080">1080p FHD</option>
                 </select>
                 <select id="fps-select" class="select-pill" title="FPS">
@@ -374,11 +380,37 @@
     const targetPeerId = urlParams.get('stream');
     const isSender = Boolean(targetPeerId);
 
+    // Paksa prioritas hardware H.264 di SDP agar encoder Android ngebut
+    function preferH264(sdp) {
+        const lines = sdp.split('\r\n');
+        const mLineIndex = lines.findIndex(line => line.startsWith('m=video'));
+        if (mLineIndex === -1) return sdp;
+
+        const h264Payloads = [];
+        for (const line of lines) {
+            const match = line.match(/^a=rtpmap:(\d+)\s+H264\/90000/i);
+            if (match) h264Payloads.push(match[1]);
+        }
+        if (h264Payloads.length === 0) return sdp;
+
+        const mParts = lines[mLineIndex].split(' ');
+        const header = mParts.slice(0, 3);
+        const payloads = mParts.slice(3);
+        const reordered = [
+            ...h264Payloads,
+            ...payloads.filter(p => !h264Payloads.includes(p))
+        ];
+        lines[mLineIndex] = [...header, ...reordered].join(' ');
+        return lines.join('\r\n');
+    }
+
     const peer = new Peer({
         config: {
             iceServers: [
                 { urls: 'stun:stun.l.google.com:19302' }
-            ]
+            ],
+            bundlePolicy: 'max-bundle',
+            rtcpMuxPolicy: 'require'
         }
     });
 
@@ -390,10 +422,13 @@
         const rxStatus = document.getElementById('rx-status');
         const qrCard = document.getElementById('qr-card');
         const remoteVideo = document.getElementById('remote-video');
+        const remoteAudio = document.getElementById('remote-audio');
         const unmuteBtn = document.getElementById('unmute-btn');
         const hoverBar = document.getElementById('pc-hover-bar');
         const btnFitToggle = document.getElementById('btn-fit-toggle');
+        const rxStats = document.getElementById('rx-stats');
         let isFillMode = false;
+        let statsTimer = null;
 
         btnFitToggle.addEventListener('click', () => {
             isFillMode = !isFillMode;
@@ -426,15 +461,35 @@
         });
 
         peer.on('call', (call) => {
-            call.answer();
+            call.answer(null, { sdpTransform: preferH264 });
 
-            // Paksa jitter buffer 0 detik agar tidak ada delay antrean frame di PC
-            if (call.peerConnection) {
-                call.peerConnection.getReceivers().forEach(receiver => {
-                    if ('playoutDelayHint' in receiver) {
-                        receiver.playoutDelayHint = 0;
-                    }
-                });
+            const pc = call.peerConnection;
+            if (pc) {
+                // Paksa semua receiver (video & audio) buang jitter buffer
+                const zeroDelay = () => {
+                    pc.getReceivers().forEach(receiver => {
+                        if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = 0;
+                        if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0;
+                    });
+                };
+                zeroDelay();
+                pc.addEventListener('track', zeroDelay);
+
+                // Pantau jitter buffer delay setiap detik
+                clearInterval(statsTimer);
+                statsTimer = setInterval(async () => {
+                    try {
+                        const stats = await pc.getStats();
+                        stats.forEach(report => {
+                            if (report.type === 'inbound-rtp' && report.kind === 'video') {
+                                const jb = report.jitterBufferDelay && report.jitterBufferEmittedCount
+                                    ? Math.round((report.jitterBufferDelay / report.jitterBufferEmittedCount) * 1000)
+                                    : 0;
+                                rxStats.textContent = `Buffer: ${jb} ms • ${report.framesPerSecond || 0} fps`;
+                            }
+                        });
+                    } catch (_) {}
+                }, 1000);
             }
 
             call.on('stream', (remoteStream) => {
@@ -442,13 +497,20 @@
                 qrCard.style.display = 'none';
                 remoteVideo.style.display = 'block';
                 hoverBar.style.display = 'flex';
-                remoteVideo.srcObject = remoteStream;
 
-                remoteVideo.play().catch(() => {
-                    remoteVideo.muted = true;
-                    remoteVideo.play();
-                    unmuteBtn.style.display = 'block';
-                });
+                // Pisahkan track video & audio ke elemen masing-masing
+                const videoOnly = new MediaStream(remoteStream.getVideoTracks());
+                const audioOnly = new MediaStream(remoteStream.getAudioTracks());
+
+                remoteVideo.srcObject = videoOnly;
+                remoteVideo.play().catch(() => {});
+
+                if (audioOnly.getAudioTracks().length > 0) {
+                    remoteAudio.srcObject = audioOnly;
+                    remoteAudio.play().catch(() => {
+                        unmuteBtn.style.display = 'block';
+                    });
+                }
             });
 
             call.on('close', resetToQR);
@@ -456,13 +518,15 @@
         });
 
         unmuteBtn.addEventListener('click', () => {
-            remoteVideo.muted = false;
+            remoteAudio.play();
             unmuteBtn.style.display = 'none';
         });
 
         function resetToQR() {
+            clearInterval(statsTimer);
             document.body.classList.remove('obs-live');
             remoteVideo.srcObject = null;
+            remoteAudio.srcObject = null;
             remoteVideo.style.display = 'none';
             hoverBar.style.display = 'none';
             unmuteBtn.style.display = 'none';
@@ -512,16 +576,20 @@
             if (document.visibilityState === 'visible') requestWakeLock();
         });
 
-        // Terapkan batas bitrate & prioritas frame rate agar Wi-Fi tidak macet
         async function tuneSenderBitrate(pc, targetHeight) {
             if (!pc) return;
-            const maxBitrate = targetHeight >= 1080 ? 4500000 : (targetHeight >= 720 ? 2200000 : 1000000);
+            const maxBitrate = targetHeight >= 1080 ? 3500000
+                : targetHeight >= 720 ? 1800000
+                : targetHeight >= 480 ? 900000
+                : 500000;
+
             for (const sender of pc.getSenders()) {
                 if (sender.track && sender.track.kind === 'video') {
                     try {
                         const params = sender.getParameters();
                         if (!params.encodings) params.encodings = [{}];
                         params.encodings[0].maxBitrate = maxBitrate;
+                        params.encodings[0].networkPriority = 'high';
                         params.degradationPreference = 'maintain-framerate';
                         await sender.setParameters(params);
                     } catch (_) {}
@@ -582,8 +650,8 @@
             const selectedCam = cameraSelect.value;
 
             const videoConstraint = (selectedCam === 'user' || selectedCam === 'environment')
-                ? { facingMode: selectedCam, width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: fps } }
-                : { deviceId: { exact: selectedCam }, width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: fps } };
+                ? { facingMode: selectedCam, width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: fps, max: fps } }
+                : { deviceId: { exact: selectedCam }, width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: fps, max: fps } };
 
             if (localStream) {
                 localStream.getTracks().forEach(t => t.stop());
@@ -592,12 +660,10 @@
             try {
                 localStream = await navigator.mediaDevices.getUserMedia({
                     video: videoConstraint,
-                    // Matikan DSP audio berat di HP agar latensi suara minimal
                     audio: {
                         echoCancellation: false,
                         noiseSuppression: false,
-                        autoGainControl: false,
-                        latency: 0
+                        autoGainControl: false
                     }
                 });
             } catch (err) {
@@ -614,6 +680,8 @@
 
             const vTrack = localStream.getVideoTracks()[0];
             if (vTrack) {
+                // Beri hint bahwa ini video gerak cepat (bukan teks statis)
+                if ('contentHint' in vTrack) vTrack.contentHint = 'motion';
                 const s = vTrack.getSettings();
                 resInfo.textContent = `${s.width || width}x${s.height || height} • ${Math.round(s.frameRate || fps)}fps`;
             }
@@ -647,7 +715,7 @@
                 dataConn.send({ type: 'mirror', value: isMirrored });
             });
 
-            mediaCall = peer.call(targetPeerId, localStream);
+            mediaCall = peer.call(targetPeerId, localStream, { sdpTransform: preferH264 });
             txDot.className = 'dot live';
             txStatus.textContent = 'Live ke Overlay';
 
